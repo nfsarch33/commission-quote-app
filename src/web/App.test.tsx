@@ -68,6 +68,13 @@ describe('App', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('treats hex and exponent notation as invalid, not as numbers', async () => {
+    await fillAndSubmit('0x3E8', '1e2', 'LOW');
+    expect(screen.getByText('Loan amount must be a number')).toBeInTheDocument();
+    expect(screen.getByText('Loan term must be a number')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('shows the server message and reference on failure, and Try again resubmits', async () => {
     fetchMock
       .mockResolvedValueOnce(

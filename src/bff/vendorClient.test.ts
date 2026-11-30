@@ -54,6 +54,12 @@ describe('vendor client', () => {
     expect(JSON.parse(calls[0]!.body as string)).toEqual(REQ);
   });
 
+  it('keeps a path prefix in the vendor base URL', async () => {
+    const { fn } = scriptedFetch(200);
+    await client(fn, { baseUrl: 'https://vendor.test/sandbox/' }).c.getQuote(REQ, 'r');
+    expect(vi.mocked(fn).mock.calls[0]![0]).toBe('https://vendor.test/sandbox/v1/commission-quotes');
+  });
+
   it('retries transient 5xx with backoff, reusing one Idempotency-Key', async () => {
     const { fn, calls } = scriptedFetch(503, 500, 200);
     const { c, sleeps } = client(fn);

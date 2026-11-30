@@ -4,9 +4,14 @@ import { QuoteRequest, RISK_BANDS, toFieldErrors } from '../shared/quote';
 type Fields = { loanAmount: string; loanTermInMonths: string; riskBand: string };
 type Props = { busy: boolean; onSubmit: (input: QuoteRequest) => void };
 
-// Text inputs give us the raw string, so "abc" becomes NaN and "" becomes "missing",
-// and the shared schema reports a clear message for each. Commas and spaces are allowed.
-const toNumber = (s: string) => (s.trim() === '' ? undefined : Number(s.replace(/[,\s]/g, '')));
+// Text inputs give us the raw string: "" becomes "missing" and anything that isn't plain digits
+// becomes NaN, and the shared schema has a clear message for each. Commas and spaces are allowed.
+// The regex stops Number() from accepting forms like "0x3E8" or "1e6".
+function toNumber(s: string) {
+  const cleaned = s.replace(/[,\s]/g, '');
+  if (cleaned === '') return undefined;
+  return /^\d+(\.\d+)?$/.test(cleaned) ? Number(cleaned) : NaN;
+}
 
 export function QuoteForm({ busy, onSubmit }: Props) {
   const [fields, setFields] = useState<Fields>({ loanAmount: '', loanTermInMonths: '', riskBand: '' });

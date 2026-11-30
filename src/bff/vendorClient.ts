@@ -33,7 +33,8 @@ export function createVendorClient(opts: Options): VendorClient {
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const rng = opts.rng ?? Math.random;
   const log = opts.log ?? ((entry) => console.log(JSON.stringify(entry)));
-  const url = new URL('/v1/commission-quotes', opts.baseUrl);
+  // String join, not new URL('/v1/...', base): that would drop a path prefix such as /sandbox.
+  const url = `${opts.baseUrl.replace(/\/$/, '')}/v1/commission-quotes`;
 
   return {
     async getQuote(req, requestId) {
