@@ -114,7 +114,7 @@ describe('pricing', () => {
   it('rounds half-up to the cent with no float drift', () => {
     // 333,333.33 x 0.65% = 2166.666645 -> 2166.67
     expect(priceQuote({ loanAmount: 333_333.33, loanTermInMonths: 12, riskBand: 'MEDIUM' }).totalCommission).toBe(2166.67);
-    // 1,001 x 0.50% = 5.005 exactly -> half-up gives 5.01 (naive float maths gives 5)
-    expect(priceQuote({ loanAmount: 1_001, loanTermInMonths: 12, riskBand: 'LOW' }).totalCommission).toBe(5.01);
+    // 1,030 x 0.65% = 6.695 exactly -> 6.70. Naive Math.round(1030 * 0.0065 * 100) / 100 gives 6.69.
+    expect(priceQuote({ loanAmount: 1_030, loanTermInMonths: 12, riskBand: 'MEDIUM' }).totalCommission).toBe(6.7);
   });
 });
