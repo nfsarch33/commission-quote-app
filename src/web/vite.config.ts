@@ -5,5 +5,5 @@ import { defineConfig } from 'vite';
 // so there is no CORS to configure and no vendor URL or key in the bundle.
 export default defineConfig({
   plugins: [react()],
-  server: { port: 5173, proxy: { '/api': `http://localhost:${process.env.BFF_PORT ?? 3000}` } },
+  server: { port: 5173, proxy: { '/api/': `http://localhost:${process.env.BFF_PORT ?? 3000}` } },
 });
