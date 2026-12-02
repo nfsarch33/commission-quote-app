@@ -91,9 +91,16 @@ describe('vendor contract', () => {
 });
 
 describe('vendor chaos', () => {
-  it('fails with a 5xx when the dice say so', async () => {
-    const res = await post(vendor({ failureRate: 1 }));
-    expect([500, 503]).toContain(res.status);
+  it('fails with 500 or 503 deterministically when the dice say so', async () => {
+    const res500 = await post(vendor({ failureRate: 1, rng: () => 0.1 }));
+    expect(res500.status).toBe(500);
+    expect(res500.headers['retry-after']).toBeUndefined();
+
+    const rolls503 = [0.9, 0.5, 0.1, 0.9];
+    let i = 0;
+    const res503 = await post(vendor({ failureRate: 1, rng: () => rolls503[i++] ?? 0.9 }));
+    expect(res503.status).toBe(503);
+    expect(res503.headers['retry-after']).toBe('1');
   });
 
   it('waits slowMs on a slow roll', async () => {

@@ -34,7 +34,7 @@ input, select {
   border-radius: 4px;
 }
 [aria-invalid='true'] { border-color: #b00020; }
-.field-error { color: #b00020; margin: 0.25rem 0 0; font-size: 0.9rem; }
+.field-error { color: #b00020; margin: 0.25rem 0 0; font-size: 0.9rem; min-height: 1.35rem; }
 
 button {
   padding: 0.7rem 1.2rem;

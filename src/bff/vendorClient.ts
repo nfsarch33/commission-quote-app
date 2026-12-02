@@ -163,11 +163,17 @@ export function createVendorClient(opts: VendorClientOptions): Required<VendorCl
           }
         } catch (err) {
           const timedOut = isTimeoutError(err) && !callOpts.signal?.aborted;
+          const cause =
+            err instanceof Error && err.cause instanceof Error ? ` (${err.cause.message})` : '';
           failure = timedOut
             ? new VendorError('timeout', `No response within ${attemptTimeoutMs}ms`)
-            : new VendorError('unavailable', `Network error: ${err instanceof Error ? err.message : String(err)}`, {
-                retryAfterSeconds: 1,
-              });
+            : new VendorError(
+                'unavailable',
+                `Network error: ${err instanceof Error ? err.message : String(err)}${cause}`,
+                {
+                  retryAfterSeconds: 1,
+                },
+              );
           log({ level: 'warn', msg: 'vendor_attempt_failed', requestId, attempt, outcome: failure.kind });
           if (callOpts.signal?.aborted) break;
           continue;

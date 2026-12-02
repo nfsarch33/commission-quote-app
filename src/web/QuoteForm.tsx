@@ -60,12 +60,11 @@ export function QuoteForm({ busy, onSubmit }: Props) {
     'aria-invalid': Boolean(errors[name]),
     'aria-describedby': errors[name] ? `${name}-error` : undefined,
   });
-  const errorFor = (name: keyof Fields) =>
-    errors[name] && (
-      <p id={`${name}-error`} className="field-error">
-        {errors[name]}
-      </p>
-    );
+  const errorFor = (name: keyof Fields) => (
+    <p id={`${name}-error`} className="field-error" aria-hidden={!errors[name]}>
+      {errors[name] ?? ''}
+    </p>
+  );
 
   return (
     <form onSubmit={handleSubmit} noValidate>

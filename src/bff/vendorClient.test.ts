@@ -329,6 +329,11 @@ describe('vendor client', () => {
       kind: 'unavailable',
     });
 
+    const causeThrowFn = vi.fn(async () => {
+      throw new TypeError('fetch failed', { cause: new Error('ECONNREFUSED') });
+    }) as unknown as typeof fetch;
+    await expect(client(causeThrowFn, { maxRetries: 0 }).c.getQuote(REQ, 'req-cause')).rejects.toThrow(/ECONNREFUSED/);
+
     const { fn, calls } = scriptedFetch(200);
     await expect(client(fn, { totalBudgetMs: 0 }).c.getQuote(REQ, 'req-zero')).rejects.toMatchObject({
       kind: 'unavailable',
