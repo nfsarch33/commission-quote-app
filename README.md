@@ -1,148 +1,114 @@
 # Commission Quote App
 
-Staff enter loan details and get a commission quote from a third-party Commission Quote API. That vendor API isn't built yet, so this repo includes a mock of it that follows the agreed contract, enforces the `api-key` header and fails at random.
+Generates loan commission quotes from a React UI through a hardened Node/Express **Backend-for-Frontend (BFF)** to a simulated third-party vendor API, keeping the vendor API key strictly server-side.
 
-```
- Browser (React)            Our backend (BFF)                      Mock vendor
- localhost:5173   ──────▶   localhost:3000          ──────▶       localhost:4000
- POST /api/quotes           POST /api/quotes                       POST /v1/commission-quotes
- no secrets                 validates input                        checks api-key (401)
-                            adds api-key from env                  validates body (400)
-                            2s timeout, 2 retries                  random 500/503 and slow replies
-                            maps errors, request ids
-```
-
-## Run it
-
-You need **Node.js 20.6 or newer** (for `--env-file`). Nothing else.
+## Quick start (3 steps)
 
 ```bash
-npm install
-cp .env.example .env        # PowerShell: Copy-Item .env.example .env
-npm run dev                 # starts the vendor, BFF and web app together
+cp .env.example .env
+npm ci
+npm run dev
 ```
 
-Open http://localhost:5173. Try 500000 / 360 / MEDIUM. About 1 in 5 vendor calls fail on purpose. The BFF retries, so most requests still succeed, and some show the friendly error with a **Try again** button.
+Open [http://localhost:5173](http://localhost:5173). Enter a loan amount (`1,000`–`10,000,000`), loan term (`1`–`360` months), and risk band (`LOW`, `MEDIUM`, `HIGH`), then click **Generate Quote**.
 
-To force a failure path:
+### Run the production build locally (Docker / Podman)
 
 ```bash
-FAILURE_RATE=1 npm run dev                              # vendor always fails -> "temporarily unavailable"
-FAILURE_RATE=0 SLOW_RATE=1 VENDOR_TIMEOUT_MS=500 npm run dev   # vendor always too slow -> "took too long"
+cp .env.example .env
+docker compose up --build
 ```
 
-(PowerShell: `$env:FAILURE_RATE=1; npm run dev`, then `Remove-Item Env:FAILURE_RATE` afterwards.)
+Open [http://localhost:3000](http://localhost:3000). The BFF serves the compiled React SPA and talks to the mock vendor on an internal-only compose network.
 
-## Test it
+### Verify everything
 
 ```bash
-npm test            # all unit + integration tests (about 3s, no network beyond localhost)
-npm run typecheck
-npm run lint
-npm run ci          # all three
+npm run ci          # lint + typecheck + 113 tests (>=95% coverage gate) + production build
+npm run test:e2e    # Playwright Chromium E2E against the built BFF + mock vendor
 ```
+
+## How it works (plain language)
+
+Think of the BFF as a bank teller behind glass. The browser asks the teller for a quote (`POST /api/quotes`). The teller validates the numbers, walks into the back room with the vault key (`api-key`), retries safely if the vendor hiccups using one `Idempotency-Key`, and hands back either the quote or a plain error with a reference ID. The browser never sees the vendor URL or the key.
+
+```mermaid
+flowchart LR
+  Browser["Browser (React + Vite SPA)"] -->|"POST /api/quotes\n(no api-key)"| BFF["Node/Express BFF\nValidate · Retry · Breaker · EMF"]
+  BFF -->|"POST /v1/commission-quotes\napi-key + Idempotency-Key + traceparent"| Vendor["Third-Party Vendor API\n(Mock locally)"]
+```
+
+Interactive offline diagram: open [`docs/architecture.html`](docs/architecture.html) in any browser. Full Mermaid topology, sequence, circuit-breaker, and AWS deployment diagrams live in [`docs/architecture.md`](docs/architecture.md).
+
+## Core brief vs. production foundation
+
+To keep the 4-hour core easy to read and extend during pair programming while still demonstrating production readiness, the repository is layered cleanly:
+
+| Layer | What is included | Where |
+|---|---|---|
+| **Core solution** | Shared Zod 4 contract, React quote form with AUD formatting & retry, Express BFF holding `api-key`, retry/timeout/idempotency, mock vendor with integer half-up pricing and chaos simulation | `src/shared/`, `src/web/`, `src/bff/`, `src/vendor/` |
+| **Hardening & resilience** | Circuit breaker (injected clock), whole-call deadline, `redirect: 'error'` anti-exfiltration, stalled-body timeout classification, failed-body cancellation, single-flight `409`/`422` bounded idempotency, client-disconnect abort, security & `no-store` headers, graceful shutdown | `src/bff/circuitBreaker.ts`, `src/bff/vendorClient.ts`, `src/vendor/app.ts` |
+| **Observability & operability** | `x-request-id` + W3C `traceparent` propagation, structured JSON access logs, CloudWatch Embedded Metric Format (`LOG_FORMAT=emf`), `/healthz` (liveness) & `/readyz` (readiness), runbook & ADRs | `src/bff/correlation.ts`, `src/bff/telemetry.ts`, `docs/operations.md`, `docs/decisions.md` |
+| **Quality & CI/CD** | 113 unit/integration tests enforcing **95 %** lines/statements/functions/branches, 4 named mutants killed, 3 Playwright Chromium E2E tests, SHA-pinned GitHub Actions (`ci.yml`, `release.yml`), Trivy/Gitleaks/Hadolint/actionlint, Dependabot | `.github/workflows/`, `e2e/`, `vitest.config.ts` |
+| **Cloud infrastructure (AWS)** | Multi-stage non-root Alpine image, `docker-compose.yml`, Terraform stack (ECS Fargate, TLS 1.3 ALB, KMS-encrypted Secrets Manager/Logs/SNS, EMF alarms & dashboard, EKS mapping) — validated only, never auto-applied | `Dockerfile`, `docker-compose.yml`, `infra/` |
+
+## API error contract
+
+Every non-2xx response from the BFF returns `{ "error": { "code", "message", "requestId", "details"? } }` with `Cache-Control: no-store` and `x-request-id` / `traceparent` headers:
+
+| HTTP | Code | Cause | Retried by BFF? |
+|---:|---|---|---|
+| `400` | `VALIDATION_ERROR` | Payload fails shared Zod schema (`details` lists fields) | No |
+| `400` | `BAD_JSON` | Malformed JSON request body | No |
+| `404` | `NOT_FOUND` | Unknown API route (JSON, never HTML) | No |
+| `405` | `METHOD_NOT_ALLOWED` | Wrong HTTP verb (`Allow` header included) | No |
+| `413` | `PAYLOAD_TOO_LARGE` | Request body exceeds `10kb` | No |
+| `502` | `UPSTREAM_ERROR` | Vendor rejected with non-transient 4xx (e.g. bad key; cause logged server-side only) | No |
+| `502` | `UPSTREAM_BAD_RESPONSE` | Vendor returned 200 violating the contract | No |
+| `503` | `UPSTREAM_UNAVAILABLE` | Vendor 5xx / 408 / 409 / 429 / network failure after all attempts (`Retry-After` set) | Yes |
+| `503` | `UPSTREAM_CIRCUIT_OPEN` | Circuit breaker open after consecutive vendor failures (`Retry-After` set) | Fast-fail |
+| `504` | `UPSTREAM_TIMEOUT` | Vendor exceeded per-attempt timeout or stalled mid-body on all attempts | Yes |
+| `500` | `INTERNAL_ERROR` | Unexpected BFF error (no stack trace sent to browser) | No |
 
 ## Project layout
 
-```
+```text
 src/
-  shared/   quote.ts    the contract as zod schemas + input limits (used by all three parts)
-            errors.ts   the error response shape and codes
-  vendor/   app.ts      mock third-party API: auth -> body check -> simulated latency/failure -> price
-            auth.ts     constant-time api-key check
-            pricing.ts  rate table, integer cents maths
-  bff/      app.ts      POST /api/quotes, request ids, error handler
-            vendorClient.ts  timeout, retry, idempotency key, response validation
-            errors.ts   vendor failure -> HTTP status/code/message table
-            config.ts   env validation, fails fast on startup
-  web/      App.tsx     idle / loading / success / error states
-            QuoteForm.tsx  form + client-side validation
-            api.ts      the one call to our BFF
+  shared/     quote.ts, errors.ts             Shared Zod 4 contract and error types
+  bff/        app.ts, vendorClient.ts,        BFF server, circuit breaker, W3C traceparent,
+              circuitBreaker.ts, config.ts,   CloudWatch EMF telemetry, graceful shutdown
+              correlation.ts, telemetry.ts,
+              errors.ts, server.ts
+  vendor/     app.ts, auth.ts, pricing.ts,    Mock vendor: constant-time SHA-256 auth,
+              config.ts, server.ts            integer basis-points pricing, bounded 409/422 idempotency
+  web/        App.tsx, QuoteForm.tsx,         React 18 + Vite 6 UI: blur/submit validation,
+              ErrorBoundary.tsx, api.ts,      15s client timeout, error boundary, AUD formatting
+              main.tsx, styles.css
+e2e/          quote.spec.ts                   Playwright Chromium E2E against built BFF + vendor
+infra/        *.tf, example.tfvars, README.md AWS ECS Fargate + ALB + Secrets Manager + CloudWatch
+docs/         architecture.md, architecture.html, operations.md, decisions.md
 ```
 
-Each `server.ts` only reads env and listens. Each `app.ts` takes its dependencies as arguments (vendor client, random number source, sleep), which is what makes the tests fast and deterministic.
+## Documentation
 
-## API
-
-### Our BFF: `POST /api/quotes`
-
-Request and success response follow the vendor contract exactly:
-
-```json
-{ "loanAmount": 500000, "loanTermInMonths": 360, "riskBand": "MEDIUM" }
-{ "quoteId": "5f0c…", "commissionRate": 0.0065, "totalCommission": 3250 }
-```
-
-Every error has one shape. `requestId` matches the `x-request-id` response header and the server logs:
-
-```json
-{ "error": { "code": "VALIDATION_ERROR", "message": "Some loan details are invalid.", "requestId": "…",
-             "details": [{ "field": "loanAmount", "message": "Loan amount must be at least $1,000" }] } }
-```
-
-| Situation | Status | Code | Retried? |
-|---|---|---|---|
-| Input fails validation | 400 | `VALIDATION_ERROR` | – |
-| Body isn't JSON / over 10kb | 400 / 413 | `BAD_JSON` / `PAYLOAD_TOO_LARGE` | – |
-| Vendor didn't answer in time (every attempt) | 504 | `UPSTREAM_TIMEOUT` | yes |
-| Vendor 5xx or network error (retries used up) | 502 | `UPSTREAM_UNAVAILABLE` | yes |
-| Vendor 4xx, e.g. 401 because our key is wrong | 502 | `UPSTREAM_ERROR` | no |
-| Vendor 200 that breaks the contract | 502 | `UPSTREAM_BAD_RESPONSE` | no |
-| Anything else | 500 | `INTERNAL_ERROR` | – |
-
-### Mock vendor: `POST /v1/commission-quotes`
-
-- **Headers:** `api-key` (required), `Idempotency-Key` (optional).
-- **Statuses:** 401 if the key is missing or wrong, 400 if the body is invalid, a random 500/503 at `FAILURE_RATE`, 200 with the quote otherwise.
-
-## Decisions and trade-offs
-
-- **The key never reaches the browser.** The browser calls our own backend, which adds the `api-key` from server env. A key in frontend code (even in a `VITE_*` variable) ships in the bundle for anyone to read. The production build contains no key, no `api-key` header and no vendor URL. In dev, Vite proxies `/api/` to the BFF, so the browser stays same-origin and no CORS is needed.
-- **Auth before anything else.** The vendor checks the key before it parses the body, so an unauthenticated caller learns nothing. The check hashes both values and uses `timingSafeEqual`, so response timing doesn't reveal how much of a guess was right.
-- **A vendor 401 becomes our 502, not a 401.** It means *our* configuration is wrong, not the user's login. The user gets a generic message and a reference id. The detail goes to the server log, which never contains the key (a test checks this).
-- **Timeout, then retry only what can succeed next time.** Each attempt gets 2s (`AbortSignal.timeout`). Timeouts, network errors and 5xx are retried twice, with 200ms/400ms backoff plus jitter so many clients don't retry in lockstep. 4xx is never retried, because the same request would fail the same way. The worst case is about 6.7s, which is acceptable for a staff tool. With more time I'd add a circuit breaker.
-- **Retrying a POST safely.** All attempts for one user request share one `Idempotency-Key`. If an attempt "timed out" but the vendor did finish it, the retry gets that same quote back instead of a second one. I saw exactly this in a manual run: the vendor took 3s, the BFF gave up at 2s, and the retry returned the already-made quote. The real vendor would need to confirm it supports this header; the mock does.
-- **One contract, validated at every boundary.** `src/shared/quote.ts` is the single source of truth. The form uses it for instant field errors, the BFF uses it as the trust boundary (client checks can be bypassed), and the BFF also checks the vendor's *response*, because a 200 with the wrong shape is still a failure.
-- **Money in integers.** The mock prices in basis points and cents, rounding half-up to the cent. With floats, 1,030 × 0.65% gives $6.69 instead of $6.70 (there's a test for it).
-- **One package, not a monorepo of three.** This keeps it to one install, one test command and one tsconfig. The folders are already split along deploy lines (`web`, `bff`, `vendor`, `shared`), so splitting into workspaces later is mechanical.
-- **Express + plain React + plain CSS.** These are boring and familiar, with nothing to explain beyond the code itself.
-
-## Assumptions
-
-These are mine, not the vendor's, and each lives in one place (`src/shared/quote.ts`, `src/vendor/pricing.ts`):
-
-- Loan amount: $1,000 to $10,000,000, at most 2 decimal places. Term: 1 to 360 whole months.
-- Mock rates: LOW 0.50%, MEDIUM 0.65%, HIGH 0.80% of the loan amount. The term is validated but doesn't change the rate. The real vendor owns the formula; these are test data.
-- `commissionRate` is a decimal fraction (0.0065 = 0.65%). `totalCommission` is AUD rounded to the cent.
-- The vendor accepts `Idempotency-Key`. This needs confirming with the real vendor.
+- [`docs/architecture.md`](docs/architecture.md) — system topology, sequence diagram, circuit breaker states, AWS deployment map.
+- [`docs/architecture.html`](docs/architecture.html) — interactive offline diagram viewer (light/dark, path highlighting).
+- [`docs/operations.md`](docs/operations.md) — configuration, probes, CloudWatch EMF queries, alarm runbook, secret rotation.
+- [`docs/decisions.md`](docs/decisions.md) — concise ADRs explaining every trade-off.
+- [`infra/README.md`](infra/README.md) — Terraform assumptions, offline validation commands, and ECS-to-EKS mapping.
 
 ## With more time
 
-- Playwright end-to-end tests for the happy path and a forced-failure run.
-- A circuit breaker, so a vendor that's down fails fast instead of making each user wait about 7s.
-- Rate limiting on `/api/quotes`, plus staff authentication (SSO). Right now anyone who can reach the BFF can request quotes.
-- Secrets from a secret manager, with key rotation (accepting two keys during the switch).
-- Structured logging (pino) and tracing (OpenTelemetry) carrying the request id to the vendor.
-- Storing quotes and showing history. The mock's idempotency store is in-memory and unbounded, so a real one needs a TTL and shared storage.
-- Docker Compose and a CI workflow running `npm run ci`.
-- Contract tests against the real vendor once it exists.
+- Staff authentication (SSO / OIDC) and per-user rate limiting on `/api/quotes`.
+- Shared Redis/DynamoDB idempotency store and distributed circuit breaker state across BFF replicas.
+- Contract tests (Pact / OpenAPI) against the real vendor once available, plus quote persistence and history.
+- Dual-key secret rotation window in the vendor and OTLP collector integration alongside EMF.
 
 ## How I used AI
 
-<!-- Founder: check this matches what you did before submitting. -->
+I used AI coding assistants as a design, review, and implementation partner across two passes:
 
-I used **Claude Code** (Anthropic) throughout, as a pair programmer:
+1. **Initial vertical slice:** drafted the shared contract, mock vendor, Express BFF, React UI, and initial test suite.
+2. **Independent security/resilience review and production hardening:** ran a red-team pass (which caught stalled-body timeout misclassification, overlapping `Idempotency-Key` race conditions, unbounded replay memory, redirect `api-key` forwarding, and vulnerable transitive packages), enforced a 95 % coverage gate with mutation testing, added Playwright E2E, containerisation, SHA-pinned CI/CD, and offline-validated AWS Terraform.
 
-- **Planning:** I had it read the brief and draft a design (BFF, timeout/retry policy, error table) and a checklist for grading my own submission. I chose the stack and approved the plan before any code was written.
-- **Code and tests:** it wrote the first draft of the code, the tests and this README, one layer at a time (contract, then vendor, then BFF, then UI), with tests alongside each layer.
-- **Verification:**
-  - typecheck, lint and the full test suite after every step;
-  - manual runs against the live stack with forced failures and timeouts;
-  - curl checks of the 401/400/502/504 paths;
-  - a grep of the production bundle to prove the key isn't in it.
-- **What the checks caught:**
-  - the Vite proxy rule `/api` also matched the module file `/api.ts`, which blanked the page;
-  - a rounding test example that didn't actually show float drift.
-
-  Both were fixed.
-- I reviewed every file and can explain each decision above. Anything I'd do differently is listed under "With more time".
+I directed the architecture and boundaries, reviewed every file, verified all tests, builds, container checks, and security scans locally, and can walk through and extend any module live.

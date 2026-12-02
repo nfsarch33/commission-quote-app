@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Commission Quote App — Interactive Architecture</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #0b5cad;
+      --accent-soft: #e0f2fe;
+      --ok: #15803d;
+      --ok-soft: #dcfce7;
+      --warn: #b45309;
+      --warn-soft: #fef3c7;
+      --err: #b91c1c;
+      --err-soft: #fee2e2;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="dark"] {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-alt: #0b1220;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-soft: #0c4a6e;
+      --ok: #4ade80;
+      --ok-soft: #14532d;
+      --warn: #fbbf24;
+      --warn-soft: #78350f;
+      --err: #f87171;
+      --err-soft: #7f1d1d;
+      --shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 1rem 1.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    h1 { margin: 0; font-size: 1.25rem; }
+    .subtitle { margin: 0.15rem 0 0; font-size: 0.9rem; color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+    button {
+      font: inherit;
+      font-size: 0.875rem;
+      font-weight: 600;
+      padding: 0.45rem 0.85rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    button[aria-selected="true"], button[aria-pressed="true"] {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+    [data-theme="dark"] button[aria-selected="true"],
+    [data-theme="dark"] button[aria-pressed="true"] {
+      color: #0f172a;
+    }
+    button:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+    main { max-width: 1120px; margin: 1.25rem auto; padding: 0 1rem 2rem; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: var(--shadow);
+      padding: 1.25rem;
+    }
+    .panel[hidden] { display: none; }
+    .diagram-scroll { overflow-x: auto; padding: 0.5rem 0; }
+    svg { width: 100%; min-width: 760px; height: auto; display: block; }
+    .node-rect { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; rx: 8; }
+    .node-accent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; rx: 8; }
+    .node-ok { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 1.75; rx: 8; }
+    .node-warn { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 1.75; rx: 8; }
+    .node-err { fill: var(--err-soft); stroke: var(--err); stroke-width: 1.75; rx: 8; }
+    .group-box { fill: var(--surface-alt); stroke: var(--border); stroke-dasharray: 6 4; stroke-width: 1.25; rx: 10; }
+    text { fill: var(--text); font-family: inherit; }
+    .t-title { font-weight: 700; font-size: 13px; }
+    .t-sub { font-size: 11px; fill: var(--muted); }
+    .t-group { font-weight: 700; font-size: 12px; fill: var(--accent); letter-spacing: 0.02em; }
+    .edge { stroke: var(--muted); stroke-width: 1.75; fill: none; }
+    .edge-ok { stroke: var(--ok); stroke-width: 2.25; fill: none; }
+    .edge-warn { stroke: var(--warn); stroke-width: 2.25; fill: none; stroke-dasharray: 6 3; }
+    .edge-err { stroke: var(--err); stroke-width: 2.25; fill: none; }
+    .dim { opacity: 0.22; }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-top: 1rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 0.35rem; vertical-align: middle; }
+    .path-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; align-items: center; }
+    .path-bar span { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+    .callout {
+      margin-top: 1rem;
+      padding: 0.75rem 1rem;
+      border-left: 4px solid var(--accent);
+      background: var(--surface-alt);
+      border-radius: 0 6px 6px 0;
+      font-size: 0.9rem;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Commission Quote App — Architecture</h1>
+      <p class="subtitle">Offline self-contained diagram: BFF credential boundary, retry &amp; idempotency flow, circuit breaker, and AWS Fargate topology.</p>
+    </div>
+    <div class="controls">
+      <button id="themeBtn" type="button" aria-pressed="false">Dark mode</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="tabs" role="tablist" aria-label="Architecture views">
+      <button role="tab" id="tab-topo" aria-controls="panel-topo" aria-selected="true">1. System Topology</button>
+      <button role="tab" id="tab-seq" aria-controls="panel-seq" aria-selected="false">2. Quote &amp; Retry Sequence</button>
+      <button role="tab" id="tab-cb" aria-controls="panel-cb" aria-selected="false">3. Circuit Breaker</button>
+      <button role="tab" id="tab-aws" aria-controls="panel-aws" aria-selected="false">4. AWS Deployment</button>
+    </div>
+
+    <!-- 1. TOPOLOGY -->
+    <section class="panel" id="panel-topo" role="tabpanel" aria-labelledby="tab-topo">
+      <div class="diagram-scroll">
+        <svg viewBox="0 0 980 340" role="img" aria-labelledby="topo-title topo-desc">
+          <title id="topo-title">System Topology</title>
+          <desc id="topo-desc">Browser SPA calls same-origin BFF POST /api/quotes without credentials. BFF validates input, enforces resilience controls, and calls the vendor API with api-key, Idempotency-Key, and W3C traceparent.</desc>
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" />
+            </marker>
+          </defs>
+
+          <rect class="group-box" x="15" y="20" width="210" height="290" />
+          <text class="t-group" x="30" y="44">BROWSER (UNTRUSTED)</text>
+          <rect class="node-rect" x="32" y="65" width="176" height="82" />
+          <text class="t-title" x="120" y="92" text-anchor="middle">React 18 + Vite SPA</text>
+          <text class="t-sub" x="120" y="112" text-anchor="middle">Blur + submit Zod 4 check</text>
+          <text class="t-sub" x="120" y="129" text-anchor="middle">ErrorBoundary · AUD UI</text>
+
+          <rect class="node-rect" x="32" y="182" width="176" height="70" />
+          <text class="t-title" x="120" y="208" text-anchor="middle">Same-Origin API Client</text>
+          <text class="t-sub" x="120" y="227" text-anchor="middle">15s AbortSignal.timeout</text>
+          <text class="t-sub" x="120" y="242" text-anchor="middle">Zero secrets in bundle</text>
+
+          <rect class="group-box" x="285" y="20" width="365" height="290" />
+          <text class="t-group" x="302" y="44">NODE 24 / EXPRESS 5 BFF (:3000)</text>
+          <rect class="node-accent" x="305" y="65" width="325" height="62" />
+          <text class="t-title" x="467" y="90" text-anchor="middle">Security &amp; Correlation Middleware</text>
+          <text class="t-sub" x="467" y="110" text-anchor="middle">CSP · nosniff · no-store · x-request-id · W3C traceparent</text>
+
+          <rect class="node-rect" x="305" y="145" width="152" height="72" />
+          <text class="t-title" x="381" y="170" text-anchor="middle">Zod 4 Validation</text>
+          <text class="t-sub" x="381" y="188" text-anchor="middle">10kb JSON cap</text>
+          <text class="t-sub" x="381" y="203" text-anchor="middle">JSON 400 / 404 / 405</text>
+
+          <rect class="node-warn" x="476" y="145" width="154" height="72" />
+          <text class="t-title" x="553" y="170" text-anchor="middle">Vendor Client + CB</text>
+          <text class="t-sub" x="553" y="188" text-anchor="middle">2s timeout · 8s budget</text>
+          <text class="t-sub" x="553" y="203" text-anchor="middle">redirect:'error' · 5-fail CB</text>
+
+          <rect class="node-ok" x="305" y="235" width="325" height="58" />
+          <text class="t-title" x="467" y="260" text-anchor="middle">Observability &amp; Probes</text>
+          <text class="t-sub" x="467" y="278" text-anchor="middle">/healthz · /readyz (503 draining) · JSON logs + CloudWatch EMF</text>
+
+          <rect class="group-box" x="710" y="20" width="255" height="290" />
+          <text class="t-group" x="726" y="44">VENDOR API (:4000 / HTTPS)</text>
+          <rect class="node-err" x="730" y="65" width="215" height="62" />
+          <text class="t-title" x="837" y="90" text-anchor="middle">API Key Gate (pre-parse)</text>
+          <text class="t-sub" x="837" y="109" text-anchor="middle">SHA-256 timingSafeEqual · 401</text>
+
+          <rect class="node-rect" x="730" y="145" width="215" height="72" />
+          <text class="t-title" x="837" y="170" text-anchor="middle">Bounded Idempotency</text>
+          <text class="t-sub" x="837" y="188" text-anchor="middle">200 replay · 409 in-flight</text>
+          <text class="t-sub" x="837" y="203" text-anchor="middle">422 key reused · 10k LRU cap</text>
+
+          <rect class="node-ok" x="730" y="235" width="215" height="58" />
+          <text class="t-title" x="837" y="260" text-anchor="middle">Integer Pricing Engine</text>
+          <text class="t-sub" x="837" y="278" text-anchor="middle">cents x basis points, half-up</text>
+
+          <path class="edge" d="M 120 147 L 120 180" marker-end="url(#arr)" />
+          <path class="edge-ok" d="M 208 215 L 250 215 L 250 96 L 303 96" marker-end="url(#arr)" />
+          <text class="t-sub" x="218" y="88">POST /api/quotes</text>
+          <path class="edge" d="M 381 127 L 381 143" marker-end="url(#arr)" />
+          <path class="edge" d="M 457 181 L 474 181" marker-end="url(#arr)" />
+          <path class="edge-warn" d="M 630 181 L 675 181 L 675 96 L 728 96" marker-end="url(#arr)" />
+          <text class="t-sub" x="642" y="88">api-key + Idempotency-Key</text>
+          <path class="edge" d="M 837 127 L 837 143" marker-end="url(#arr)" />
+          <path class="edge" d="M 837 217 L 837 233" marker-end="url(#arr)" />
+        </svg>
+      </div>
+      <div class="callout">
+        <strong>Security boundary:</strong> The vendor <code>api-key</code> never leaves the BFF process. Outbound fetches set <code>redirect: 'error'</code> and production startup fails fast if <code>VENDOR_BASE_URL</code> is not <code>https://</code>.
+      </div>
+    </section>
+
+    <!-- 2. SEQUENCE -->
+    <section class="panel" id="panel-seq" role="tabpanel" aria-labelledby="tab-seq" hidden>
+      <div class="path-bar" role="group" aria-label="Highlight execution path">
+        <span>Highlight path:</span>
+        <button type="button" class="seq-filter" data-path="all" aria-pressed="true">All paths</button>
+        <button type="button" class="seq-filter" data-path="happy" aria-pressed="false">Happy path (200)</button>
+        <button type="button" class="seq-filter" data-path="retry" aria-pressed="false">Transient retry + idempotency</button>
+        <button type="button" class="seq-filter" data-path="fail" aria-pressed="false">401 / Circuit Open</button>
+      </div>
+      <div class="diagram-scroll">
+        <svg viewBox="0 0 980 430" role="img" aria-labelledby="seq-title seq-desc">
+          <title id="seq-title">Quote Request and Retry Sequence</title>
+          <desc id="seq-desc">Sequence from Browser to BFF to Circuit Breaker to Vendor showing happy path 200, transient 503 retry under one Idempotency-Key, and non-retryable 401 or open breaker fast-fail.</desc>
+          <defs>
+            <marker id="sarr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" />
+            </marker>
+          </defs>
+
+          <!-- Lifelines -->
+          <rect class="node-rect" x="30" y="16" width="150" height="36" />
+          <text class="t-title" x="105" y="39" text-anchor="middle">Browser SPA</text>
+          <line x1="105" y1="52" x2="105" y2="410" stroke="var(--border)" stroke-dasharray="5 5" />
+
+          <rect class="node-accent" x="285" y="16" width="170" height="36" />
+          <text class="t-title" x="370" y="39" text-anchor="middle">BFF (/api/quotes)</text>
+          <line x1="370" y1="52" x2="370" y2="410" stroke="var(--border)" stroke-dasharray="5 5" />
+
+          <rect class="node-warn" x="550" y="16" width="150" height="36" />
+          <text class="t-title" x="625" y="39" text-anchor="middle">Circuit Breaker</text>
+          <line x1="625" y1="52" x2="625" y2="410" stroke="var(--border)" stroke-dasharray="5 5" />
+
+          <rect class="node-ok" x="790" y="16" width="160" height="36" />
+          <text class="t-title" x="870" y="39" text-anchor="middle">Vendor API</text>
+          <line x1="870" y1="52" x2="870" y2="410" stroke="var(--border)" stroke-dasharray="5 5" />
+
+          <!-- Step 1: Request -->
+          <g class="seq-step" data-groups="happy retry fail">
+            <line class="edge" x1="105" y1="84" x2="366" y2="84" marker-end="url(#sarr)" />
+            <text class="t-sub" x="235" y="77" text-anchor="middle">1. POST /api/quotes (no key)</text>
+          </g>
+
+          <!-- Step 2: Check CB -->
+          <g class="seq-step" data-groups="happy retry fail">
+            <line class="edge" x1="370" y1="118" x2="621" y2="118" marker-end="url(#sarr)" />
+            <text class="t-sub" x="495" y="111" text-anchor="middle">2. allowRequest() + mint Idempotency-Key K</text>
+          </g>
+
+          <!-- Fast-fail open -->
+          <g class="seq-step" data-groups="fail">
+            <line class="edge-err" x1="625" y1="152" x2="109" y2="152" marker-end="url(#sarr)" />
+            <text class="t-sub" x="370" y="145" text-anchor="middle">If OPEN: 503 UPSTREAM_CIRCUIT_OPEN + Retry-After (0 vendor calls)</text>
+          </g>
+
+          <!-- Attempt 1 -->
+          <g class="seq-step" data-groups="happy retry">
+            <line class="edge-ok" x1="370" y1="192" x2="866" y2="192" marker-end="url(#sarr)" />
+            <text class="t-sub" x="620" y="185" text-anchor="middle">3. Attempt 1: POST /v1/commission-quotes (api-key, Key=K, traceparent)</text>
+          </g>
+
+          <!-- Happy 200 -->
+          <g class="seq-step" data-groups="happy">
+            <line class="edge-ok" x1="870" y1="226" x2="109" y2="226" marker-end="url(#sarr)" />
+            <text class="t-sub" x="490" y="219" text-anchor="middle">4a. Happy path: 200 QuoteResponse -> validate schema -> recordSuccess() -> EMF log</text>
+          </g>
+
+          <!-- Transient 503 + retry -->
+          <g class="seq-step" data-groups="retry">
+            <line class="edge-warn" x1="870" y1="268" x2="374" y2="268" marker-end="url(#sarr)" />
+            <text class="t-sub" x="620" y="261" text-anchor="middle">4b. Transient: 503 + Retry-After: 1 (or 2s timeout / 409 in-flight)</text>
+            <line class="edge-warn" x1="370" y1="306" x2="866" y2="306" marker-end="url(#sarr)" />
+            <text class="t-sub" x="620" y="299" text-anchor="middle">5. Cancel body · wait Retry-After (&lt;=2s) · Retry with SAME Key=K</text>
+            <line class="edge-ok" x1="870" y1="340" x2="109" y2="340" marker-end="url(#sarr)" />
+            <text class="t-sub" x="490" y="333" text-anchor="middle">6. 200 replayed/priced quote (same quoteId, zero duplicates)</text>
+          </g>
+
+          <!-- 401 non-retryable -->
+          <g class="seq-step" data-groups="fail">
+            <line class="edge-err" x1="870" y1="382" x2="109" y2="382" marker-end="url(#sarr)" />
+            <text class="t-sub" x="490" y="375" text-anchor="middle">4c. Vendor 401/403: cancel body, NO retry, log detail server-side -> 502 UPSTREAM_ERROR</text>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <!-- 3. CIRCUIT BREAKER -->
+    <section class="panel" id="panel-cb" role="tabpanel" aria-labelledby="tab-cb" hidden>
+      <div class="diagram-scroll">
+        <svg viewBox="0 0 920 280" role="img" aria-labelledby="cb-title cb-desc">
+          <title id="cb-title">Circuit Breaker State Machine</title>
+          <desc id="cb-desc">Closed transitions to Open after 5 consecutive transient failures. Open transitions to Half-Open after 10 seconds to allow one probe, which closes on success or re-opens on failure.</desc>
+          <defs>
+            <marker id="carr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" />
+            </marker>
+          </defs>
+
+          <rect class="node-ok" x="50" y="100" width="210" height="84" />
+          <text class="t-title" x="155" y="132" text-anchor="middle">CLOSED (Normal)</text>
+          <text class="t-sub" x="155" y="152" text-anchor="middle">Calls flow to vendor</text>
+          <text class="t-sub" x="155" y="168" text-anchor="middle">Success resets failure count</text>
+
+          <rect class="node-err" x="360" y="100" width="210" height="84" />
+          <text class="t-title" x="465" y="132" text-anchor="middle">OPEN (Fast-Fail)</text>
+          <text class="t-sub" x="465" y="152" text-anchor="middle">Returns 503 + Retry-After</text>
+          <text class="t-sub" x="465" y="168" text-anchor="middle">Cooldown: 10,000 ms</text>
+
+          <rect class="node-warn" x="670" y="100" width="210" height="84" />
+          <text class="t-title" x="775" y="132" text-anchor="middle">HALF-OPEN (Probe)</text>
+          <text class="t-sub" x="775" y="152" text-anchor="middle">Allows 1 probe request</text>
+          <text class="t-sub" x="775" y="168" text-anchor="middle">Concurrent callers get 503</text>
+
+          <path class="edge-err" d="M 260 142 L 356 142" marker-end="url(#carr)" />
+          <text class="t-sub" x="308" y="132" text-anchor="middle">5 failures</text>
+
+          <path class="edge-warn" d="M 570 142 L 666 142" marker-end="url(#carr)" />
+          <text class="t-sub" x="618" y="132" text-anchor="middle">10s elapsed</text>
+
+          <path class="edge-ok" d="M 775 100 C 775 28, 155 28, 155 96" marker-end="url(#carr)" />
+          <text class="t-sub" x="465" y="34" text-anchor="middle">Probe succeeds (200 valid quote) -> close &amp; reset</text>
+
+          <path class="edge-err" d="M 775 184 C 775 248, 465 248, 465 188" marker-end="url(#carr)" />
+          <text class="t-sub" x="620" y="252" text-anchor="middle">Probe fails -> re-open for 10s</text>
+        </svg>
+      </div>
+      <div class="callout">
+        Non-transient <code>4xx</code> rejections and contract failures release a half-open probe slot without wedging the breaker, because the vendor proved reachable.
+      </div>
+    </section>
+
+    <!-- 4. AWS DEPLOYMENT -->
+    <section class="panel" id="panel-aws" role="tabpanel" aria-labelledby="tab-aws" hidden>
+      <div class="diagram-scroll">
+        <svg viewBox="0 0 980 350" role="img" aria-labelledby="aws-title aws-desc">
+          <title id="aws-title">AWS ECS Fargate Deployment Topology</title>
+          <desc id="aws-desc">Public ALB with TLS 1.3 forwards to ECS Fargate tasks in private subnets. Secrets Manager injects VENDOR_API_KEY via KMS CMK. Logs and EMF metrics stream to CloudWatch Alarms and Dashboard.</desc>
+          <defs>
+            <marker id="aarr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" />
+            </marker>
+          </defs>
+
+          <rect class="group-box" x="18" y="18" width="660" height="312" />
+          <text class="t-group" x="34" y="42">EXISTING VPC (MULTI-AZ)</text>
+
+          <rect class="node-accent" x="42" y="64" width="215" height="92" />
+          <text class="t-title" x="149" y="92" text-anchor="middle">Public ALB (2+ AZs)</text>
+          <text class="t-sub" x="149" y="112" text-anchor="middle">TLS 1.3 (:443) · :80 -> 301</text>
+          <text class="t-sub" x="149" y="129" text-anchor="middle">drop_invalid_header_fields=true</text>
+          <text class="t-sub" x="149" y="145" text-anchor="middle">Health check: GET /healthz</text>
+
+          <rect class="node-ok" x="330" y="64" width="320" height="122" />
+          <text class="t-title" x="490" y="92" text-anchor="middle">ECS Fargate Service (Private Subnets)</text>
+          <text class="t-sub" x="490" y="112" text-anchor="middle">Desired 2 · CPU autoscale 2..4 · No public IP</text>
+          <text class="t-sub" x="490" y="129" text-anchor="middle">USER node · readonlyRootFilesystem = true</text>
+          <text class="t-sub" x="490" y="146" text-anchor="middle">Deployment circuit breaker + rollback</text>
+          <text class="t-sub" x="490" y="163" text-anchor="middle">stopTimeout 15s &gt; SHUTDOWN_TIMEOUT_MS 10s</text>
+
+          <rect class="node-rect" x="330" y="218" width="320" height="86" />
+          <text class="t-title" x="490" y="244" text-anchor="middle">Optional Staging Mock Vendor (Cloud Map)</text>
+          <text class="t-sub" x="490" y="264" text-anchor="middle">enable_mock_vendor = true (staging only)</text>
+          <text class="t-sub" x="490" y="281" text-anchor="middle">SG ingress :4000 ONLY from BFF SG</text>
+
+          <rect class="node-err" x="720" y="34" width="242" height="82" />
+          <text class="t-title" x="841" y="60" text-anchor="middle">Secrets Manager + KMS CMK</text>
+          <text class="t-sub" x="841" y="80" text-anchor="middle">VENDOR_API_KEY injected at start</text>
+          <text class="t-sub" x="841" y="97" text-anchor="middle">Secret value never in TF state</text>
+
+          <rect class="node-warn" x="720" y="138" width="242" height="82" />
+          <text class="t-title" x="841" y="164" text-anchor="middle">CloudWatch Logs + EMF</text>
+          <text class="t-sub" x="841" y="184" text-anchor="middle">M-of-N alarms (2/3 mins) + p95</text>
+          <text class="t-sub" x="841" y="201" text-anchor="middle">4-widget operational dashboard</text>
+
+          <rect class="node-rect" x="720" y="242" width="242" height="72" />
+          <text class="t-title" x="841" y="270" text-anchor="middle">External Vendor API (HTTPS)</text>
+          <text class="t-sub" x="841" y="290" text-anchor="middle">Outbound TCP/443 via NAT</text>
+
+          <path class="edge-ok" d="M 257 110 L 326 110" marker-end="url(#aarr)" />
+          <text class="t-sub" x="292" y="102" text-anchor="middle">:3000</text>
+          <path class="edge" d="M 490 186 L 490 214" marker-end="url(#aarr)" />
+          <path class="edge-err" d="M 720 75 L 654 96" marker-end="url(#aarr)" />
+          <path class="edge-warn" d="M 650 140 L 716 175" marker-end="url(#aarr)" />
+          <path class="edge" d="M 650 164 L 690 164 L 690 278 L 716 278" marker-end="url(#aarr)" />
+        </svg>
+      </div>
+      <div class="callout">
+        Validated offline via <code>terraform fmt -check</code>, <code>terraform validate</code>, and <code>trivy config infra</code> (0 HIGH/CRITICAL findings). See <code>infra/README.md</code> for the 1:1 mapping to Amazon EKS.
+      </div>
+    </section>
+
+    <div class="legend" aria-label="Color legend">
+      <span><i class="swatch" style="background: var(--accent)"></i>BFF / Ingress</span>
+      <span><i class="swatch" style="background: var(--ok)"></i>Healthy / Success</span>
+      <span><i class="swatch" style="background: var(--warn)"></i>Retry / Probe / Telemetry</span>
+      <span><i class="swatch" style="background: var(--err)"></i>Auth / Secrets / Failure</span>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const themeBtn = document.getElementById('themeBtn');
+      themeBtn.addEventListener('click', function () {
+        const dark = root.getAttribute('data-theme') === 'dark';
+        root.setAttribute('data-theme', dark ? 'light' : 'dark');
+        themeBtn.setAttribute('aria-pressed', String(!dark));
+        themeBtn.textContent = dark ? 'Dark mode' : 'Light mode';
+      });
+
+      const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+      const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
+      function activate(tab) {
+        tabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+        panels.forEach((p) => { p.hidden = p.id !== tab.getAttribute('aria-controls'); });
+      }
+      tabs.forEach((tab, idx) => {
+        tab.addEventListener('click', () => activate(tab));
+        tab.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowRight') { e.preventDefault(); const next = tabs[(idx + 1) % tabs.length]; next.focus(); activate(next); }
+          if (e.key === 'ArrowLeft') { e.preventDefault(); const prev = tabs[(idx - 1 + tabs.length) % tabs.length]; prev.focus(); activate(prev); }
+        });
+      });
+
+      const filters = Array.from(document.querySelectorAll('.seq-filter'));
+      const steps = Array.from(document.querySelectorAll('.seq-step'));
+      filters.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const path = btn.dataset.path;
+          filters.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+          steps.forEach((step) => {
+            const groups = (step.dataset.groups || '').split(' ');
+            step.classList.toggle('dim', path !== 'all' && !groups.includes(path));
+          });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
