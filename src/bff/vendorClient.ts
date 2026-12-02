@@ -62,6 +62,17 @@ export type VendorClientOptions = {
 const RETRYABLE = new Set([408, 409, 429, 500, 502, 503, 504]);
 const MAX_RETRY_AFTER_MS = 2_000;
 
+const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const defaultLog = (entry: Record<string, unknown>) => console.log(JSON.stringify(entry));
+
+async function cancelBody(res: Response): Promise<void> {
+  try {
+    await res.body?.cancel();
+  } catch {
+    // Best-effort connection cleanup; ignore stream teardown errors.
+  }
+}
+
 function parseRetryAfterMs(headerValue: string | null): number | undefined {
   if (!headerValue) return undefined;
   const trimmed = headerValue.trim();
@@ -70,15 +81,17 @@ function parseRetryAfterMs(headerValue: string | null): number | undefined {
 }
 
 function isTimeoutError(err: unknown): boolean {
-  return err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+  if (typeof err !== 'object' || err === null || !('name' in err)) return false;
+  const name = (err as { name: unknown }).name;
+  return name === 'TimeoutError' || name === 'AbortError';
 }
 
 export function createVendorClient(opts: VendorClientOptions): Required<VendorClient> {
   const doFetch = opts.fetch ?? fetch;
-  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const sleep = opts.sleep ?? defaultSleep;
   const rng = opts.rng ?? Math.random;
   const now = opts.now ?? Date.now;
-  const log = opts.log ?? ((entry) => console.log(JSON.stringify(entry)));
+  const log = opts.log ?? defaultLog;
   const totalBudgetMs = opts.totalBudgetMs ?? 8_000;
   const breaker = opts.circuitBreaker ?? new CircuitBreaker();
 
@@ -174,7 +187,7 @@ export function createVendorClient(opts: VendorClientOptions): Required<VendorCl
         }
 
         // Always drain/cancel non-2xx bodies so undici sockets are returned to the pool.
-        await res.body?.cancel().catch(() => {});
+        await cancelBody(res);
 
         if (!RETRYABLE.has(res.status)) {
           breaker.releaseProbe();
@@ -211,7 +224,7 @@ export function createVendorClient(opts: VendorClientOptions): Required<VendorCl
           redirect: 'error',
           signal: combined,
         });
-        await res.body?.cancel().catch(() => {});
+        await cancelBody(res);
         return res.ok;
       } catch {
         return false;

@@ -267,7 +267,72 @@ describe('vendor client', () => {
     const failFn = vi.fn(async () => {
       throw new TypeError('connect ECONNREFUSED');
     }) as unknown as typeof fetch;
-    expect(await client(okFn).c.checkHealth()).toBe(true);
+    const ac = new AbortController();
+    expect(await client(okFn).c.checkHealth(ac.signal)).toBe(true);
     expect(await client(failFn).c.checkHealth()).toBe(false);
+  });
+
+  it('rejects raw non-JSON text on 200 as bad_response and ignores non-numeric Retry-After', async () => {
+    const rawTextFn = vi.fn(async () => new Response('<html>oops</html>', { status: 200 })) as unknown as typeof fetch;
+    await expect(client(rawTextFn).c.getQuote(REQ, 'req-raw')).rejects.toMatchObject({ kind: 'bad_response' });
+
+    let i = 0;
+    const dateRetryFn = vi.fn(async () => {
+      i += 1;
+      if (i === 1) return new Response('{}', { status: 503, headers: { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' } });
+      return new Response(JSON.stringify(QUOTE), { status: 200 });
+    }) as unknown as typeof fetch;
+    const { c, sleeps } = client(dateRetryFn);
+    expect(await c.getQuote(REQ, 'req-date-ra')).toEqual(QUOTE);
+    expect(sleeps).toEqual([200]);
+  });
+
+  it('uses default sleep and console logging when not overridden', async () => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.useFakeTimers();
+    try {
+      const { fn } = scriptedFetch(503, 200);
+      const c = createVendorClient({
+        baseUrl: 'http://vendor.test',
+        apiKey: 'secret-key',
+        timeoutMs: 500,
+        maxRetries: 1,
+        fetch: fn,
+      });
+      const p = c.getQuote(REQ, 'req-defaults');
+      await vi.advanceTimersByTimeAsync(400);
+      expect(await p).toEqual(QUOTE);
+      expect(spy).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      spy.mockRestore();
+    }
+  });
+
+  it('handles non-Error fetch throws, failing body.cancel(), and zero budget', async () => {
+    const cancelThrowFn = vi.fn(async () => ({
+      ok: false,
+      status: 400,
+      headers: new Headers(),
+      body: {
+        cancel: async () => {
+          throw new Error('stream already closed');
+        },
+      },
+    })) as unknown as typeof fetch;
+    await expect(client(cancelThrowFn).c.getQuote(REQ, 'req-cancel-err')).rejects.toMatchObject({ kind: 'rejected' });
+
+    const strThrowFn = vi.fn(async () => {
+      throw 'socket-reset';
+    }) as unknown as typeof fetch;
+    await expect(client(strThrowFn, { maxRetries: 0 }).c.getQuote(REQ, 'req-str')).rejects.toMatchObject({
+      kind: 'unavailable',
+    });
+
+    const { fn, calls } = scriptedFetch(200);
+    await expect(client(fn, { totalBudgetMs: 0 }).c.getQuote(REQ, 'req-zero')).rejects.toMatchObject({
+      kind: 'unavailable',
+    });
+    expect(calls).toHaveLength(0);
   });
 });

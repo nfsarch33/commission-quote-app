@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -161,6 +162,14 @@ describe('BFF hardening (contract v2)', () => {
     expect(notFound.headers['content-type']).toMatch(/application\/json/);
     expect(notFound.body.error.code).toBe('NOT_FOUND');
 
+    const rootNotFound = await request(app).get('/does-not-exist');
+    expect(rootNotFound.status).toBe(404);
+    expect(rootNotFound.body.error.code).toBe('NOT_FOUND');
+
+    const readyDefault = await request(app).get('/readyz');
+    expect(readyDefault.status).toBe(200);
+    expect(readyDefault.body).toEqual({ status: 'ready', vendor: 'reachable' });
+
     const wrongMethod = await request(app).get('/api/quotes');
     expect(wrongMethod.status).toBe(405);
     expect(wrongMethod.headers['allow']).toBe('POST');
@@ -228,10 +237,21 @@ describe('BFF hardening (contract v2)', () => {
     const base = { NODE_ENV: 'production', VENDOR_API_KEY: 'k'.repeat(16), VENDOR_BASE_URL: 'http://vendor:4000' };
     expect(() => loadConfig(base)).toThrow(/VENDOR_BASE_URL/);
     expect(loadConfig({ ...base, ALLOW_INSECURE_VENDOR_URL: 'true' }).ALLOW_INSECURE_VENDOR_URL).toBe(true);
+    expect(loadConfig({ ...base, ALLOW_INSECURE_VENDOR_URL: '1' }).ALLOW_INSECURE_VENDOR_URL).toBe(true);
+    expect(
+      loadConfig({
+        ...base,
+        VENDOR_BASE_URL: 'https://vendor.example.com',
+        ALLOW_INSECURE_VENDOR_URL: 'false',
+        BFF_PORT: '',
+      }).ALLOW_INSECURE_VENDOR_URL,
+    ).toBe(false);
+    expect(() => loadConfig({ ...base, ALLOW_INSECURE_VENDOR_URL: 'maybe' })).toThrow(/ALLOW_INSECURE_VENDOR_URL/);
     expect(loadConfig({ ...base, VENDOR_BASE_URL: 'https://vendor.example.com' }).VENDOR_BASE_URL).toBe(
       'https://vendor.example.com',
     );
     expect(() => loadConfig({ ...base, VENDOR_BASE_URL: 'https://vendor.example.com', BFF_PORT: '70000' })).toThrow(/BFF_PORT/);
+    expect(() => loadConfig({ ...base, VENDOR_BASE_URL: 'https://vendor.example.com', BFF_PORT: 'abc' })).toThrow(/BFF_PORT/);
   });
 
   it('serves built SPA assets and index.html with no-store when webDistDir is configured', async () => {
@@ -259,23 +279,101 @@ describe('BFF hardening (contract v2)', () => {
     }
   });
 
-  it('starts and gracefully stops the BFF server on an ephemeral port', async () => {
+  it('starts and gracefully stops the BFF server on an ephemeral port and handles SIGTERM', async () => {
     const lines: string[] = [];
+    const signals = new EventEmitter();
+    const exits: number[] = [];
     const handle = await startBffServer(
       {
         VENDOR_API_KEY: 'k'.repeat(16),
         VENDOR_BASE_URL: 'http://127.0.0.1:9',
         BFF_PORT: '0',
       },
-      { sink: (line) => lines.push(line), registerSignals: false },
+      { sink: (line) => lines.push(line), signals, exit: (code) => exits.push(code) },
     );
-    try {
-      const res = await fetch(`http://127.0.0.1:${handle.port}/healthz`);
-      expect(res.status).toBe(200);
-    } finally {
-      await handle.close();
-    }
+    const res = await fetch(`http://127.0.0.1:${handle.port}/readyz`);
+    expect(res.status).toBe(200);
+
+    signals.emit('SIGTERM');
+    await handle.close();
+    await handle.close(); // idempotent
+    await new Promise((r) => setTimeout(r, 10));
+    expect(exits).toEqual([0]);
     expect(lines.some((l) => l.includes('bff_started'))).toBe(true);
+    expect(lines.some((l) => l.includes('bff_shutdown_signal'))).toBe(true);
     expect(lines.some((l) => l.includes('bff_stopped'))).toBe(true);
+  });
+
+  it('aborts the vendor call when the HTTP client disconnects mid-flight', async () => {
+    let seenSignal: AbortSignal | undefined;
+    let markStarted!: () => void;
+    const started = new Promise<void>((r) => {
+      markStarted = r;
+    });
+    const app = createBffApp({
+      vendor: {
+        getQuote: async (_req, _id, opts) => {
+          seenSignal = opts?.signal;
+          markStarted();
+          return new Promise((_, reject) => {
+            opts?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          });
+        },
+      },
+      log: () => {},
+    });
+    const server = app.listen(0);
+    await new Promise((r) => server.once('listening', r));
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const ac = new AbortController();
+      const reqPromise = fetch(`http://127.0.0.1:${port}/api/quotes`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(BODY),
+        signal: ac.signal,
+      }).catch(() => {});
+      await started;
+      ac.abort();
+      await reqPromise;
+      await new Promise((r) => setTimeout(r, 25));
+      expect(seenSignal?.aborted).toBe(true);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('uses default console sink, logs non-Error throws and records EMF failure metrics', async () => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const appDefault = createBffApp({
+        vendor: {
+          getQuote: async () => {
+            throw 'raw-string-error';
+          },
+        },
+        webDistDir: '/nonexistent-dir-cqa',
+      });
+      const errRes = await request(appDefault).post('/api/quotes').send(BODY);
+      expect(errRes.status).toBe(500);
+      expect(spy).toHaveBeenCalled();
+
+      const lines: string[] = [];
+      const emfApp = createBffApp({
+        vendor: {
+          getQuote: async (_req, _id, opts) => {
+            opts?.onTelemetry?.({ attempts: 3, durationMs: 99, failed: true });
+            throw new VendorError('timeout', 'timed out');
+          },
+        },
+        telemetry: createTelemetry('emf', (l) => lines.push(l)),
+      });
+      const failRes = await request(emfApp).post('/api/quotes').send(BODY);
+      expect(failRes.status).toBe(504);
+      const emf = lines.map((l) => JSON.parse(l) as Record<string, unknown>).find((p) => '_aws' in p);
+      expect(emf?.VendorFailures).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

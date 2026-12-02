@@ -10,9 +10,15 @@ export type RunningVendorServer = {
   close: () => Promise<void>;
 };
 
+export type SignalSource = {
+  once: (event: 'SIGTERM' | 'SIGINT', listener: () => void) => unknown;
+};
+
 export type StartVendorOptions = {
   log?: (entry: VendorLogEntry) => void;
   registerSignals?: boolean;
+  signals?: SignalSource;
+  exit?: (code: number) => void;
 };
 
 export async function startVendorServer(
@@ -62,12 +68,15 @@ export async function startVendorServer(
   };
 
   if (opts.registerSignals !== false) {
+    const target = opts.signals ?? process;
+    const exit = opts.exit ?? ((code: number) => process.exit(code));
     const onSignal = (signal: string) => {
       log({ level: 'info', msg: 'vendor_shutdown_signal', signal });
-      void close().then(() => process.exit(0));
+      void close().then(() => exit(0));
     };
-    process.once('SIGTERM', () => onSignal('SIGTERM'));
-    process.once('SIGINT', () => onSignal('SIGINT'));
+    for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+      target.once(sig, () => onSignal(sig));
+    }
   }
 
   return { server, port, close };

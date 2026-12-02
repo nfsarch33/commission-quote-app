@@ -3,6 +3,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { ErrorBoundary } from './ErrorBoundary';
+import { mountApp } from './main';
 
 const QUOTE = { quoteId: 'q-123', commissionRate: 0.0065, totalCommission: 3250 };
 const json = (status: number, body: unknown) =>
@@ -97,5 +99,93 @@ describe('App', () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
     await fillAndSubmit();
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not reach the server/i);
+  });
+
+  it('passes an AbortSignal timeout and explains a client-side timeout', async () => {
+    fetchMock.mockRejectedValue(new DOMException('Timed out', 'TimeoutError'));
+    await fillAndSubmit();
+    expect(fetchMock.mock.calls[0]![1].signal).toBeInstanceOf(AbortSignal);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/timed out/i);
+  });
+
+  it('validates each field on blur and clears the error on edit', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const amount = screen.getByLabelText(/loan amount/i);
+    const term = screen.getByLabelText(/loan term/i);
+    const band = screen.getByLabelText(/risk band/i);
+
+    await user.type(amount, '50');
+    await user.tab();
+    expect(screen.getByText(/at least \$1,000/i)).toBeInTheDocument();
+
+    await user.clear(amount);
+    await user.type(amount, '50000');
+    await user.type(term, '24');
+    await user.selectOptions(band, 'LOW');
+    await user.tab();
+    expect(screen.queryByText(/at least \$1,000/i)).not.toBeInTheDocument();
+  });
+
+  it('handles non-Error rejection and 500 without JSON or request id header', async () => {
+    fetchMock.mockRejectedValueOnce('plain-string');
+    await fillAndSubmit();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not reach the server/i);
+
+    cleanup();
+    fetchMock.mockResolvedValueOnce(new Response('oops', { status: 500 }));
+    await fillAndSubmit();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/something went wrong/i);
+  });
+
+  it('shows server field details and falls back to x-request-id header on malformed responses', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json(400, {
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Some loan details are invalid.',
+          requestId: 'req-val',
+          details: [{ field: 'loanAmount', message: 'Amount out of range' }],
+        },
+      }),
+    );
+    await fillAndSubmit();
+    expect(await screen.findByText('Amount out of range')).toBeInTheDocument();
+    expect(screen.getByText('Reference: req-val')).toBeInTheDocument();
+
+    cleanup();
+    fetchMock.mockResolvedValueOnce(
+      new Response('not-json', { status: 200, headers: { 'x-request-id': 'hdr-77' } }),
+    );
+    await fillAndSubmit();
+    expect(await screen.findByText('Reference: hdr-77')).toBeInTheDocument();
+  });
+
+  it('catches render errors in ErrorBoundary and recovers on retry', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let shouldThrow = true;
+    function Flaky() {
+      if (shouldThrow) throw new Error('boom');
+      return <p>Recovered</p>;
+    }
+    const user = userEvent.setup();
+    render(
+      <ErrorBoundary>
+        <Flaky />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(/unexpected error/i);
+    shouldThrow = false;
+    await user.click(screen.getByRole('button', { name: /try again/i }));
+    expect(screen.getByText('Recovered')).toBeInTheDocument();
+    spy.mockRestore();
+  });
+
+  it('mounts cleanly into a DOM container via mountApp', () => {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    const root = mountApp(el);
+    root.unmount();
+    el.remove();
   });
 });

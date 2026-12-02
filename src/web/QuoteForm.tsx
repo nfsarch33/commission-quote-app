@@ -13,6 +13,14 @@ function toNumber(s: string) {
   return /^\d+(\.\d+)?$/.test(cleaned) ? Number(cleaned) : NaN;
 }
 
+function parseFields(fields: Fields) {
+  return QuoteRequest.safeParse({
+    loanAmount: toNumber(fields.loanAmount),
+    loanTermInMonths: toNumber(fields.loanTermInMonths),
+    riskBand: fields.riskBand || undefined,
+  });
+}
+
 export function QuoteForm({ busy, onSubmit }: Props) {
   const [fields, setFields] = useState<Fields>({ loanAmount: '', loanTermInMonths: '', riskBand: '' });
   const [errors, setErrors] = useState<Partial<Record<keyof Fields, string>>>({});
@@ -22,14 +30,20 @@ export function QuoteForm({ busy, onSubmit }: Props) {
     setErrors((errs) => ({ ...errs, [name]: undefined }));
   };
 
+  const validateField = (name: keyof Fields) => () => {
+    const parsed = parseFields(fields);
+    if (parsed.success) {
+      setErrors((errs) => ({ ...errs, [name]: undefined }));
+      return;
+    }
+    const issue = toFieldErrors(parsed.error).find((item) => item.field === name);
+    setErrors((errs) => ({ ...errs, [name]: issue?.message }));
+  };
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    const parsed = QuoteRequest.safeParse({
-      loanAmount: toNumber(fields.loanAmount),
-      loanTermInMonths: toNumber(fields.loanTermInMonths),
-      riskBand: fields.riskBand || undefined,
-    });
+    const parsed = parseFields(fields);
     if (!parsed.success) {
       // First message per field wins.
       const next: typeof errors = {};
@@ -57,17 +71,36 @@ export function QuoteForm({ busy, onSubmit }: Props) {
     <form onSubmit={handleSubmit} noValidate>
       <div className="field">
         <label htmlFor="loanAmount">Loan amount (AUD)</label>
-        <input {...a11y('loanAmount')} inputMode="decimal" autoComplete="off" value={fields.loanAmount} onChange={set('loanAmount')} />
+        <input
+          {...a11y('loanAmount')}
+          inputMode="decimal"
+          autoComplete="off"
+          value={fields.loanAmount}
+          onChange={set('loanAmount')}
+          onBlur={validateField('loanAmount')}
+        />
         {errorFor('loanAmount')}
       </div>
       <div className="field">
         <label htmlFor="loanTermInMonths">Loan term (months)</label>
-        <input {...a11y('loanTermInMonths')} inputMode="numeric" autoComplete="off" value={fields.loanTermInMonths} onChange={set('loanTermInMonths')} />
+        <input
+          {...a11y('loanTermInMonths')}
+          inputMode="numeric"
+          autoComplete="off"
+          value={fields.loanTermInMonths}
+          onChange={set('loanTermInMonths')}
+          onBlur={validateField('loanTermInMonths')}
+        />
         {errorFor('loanTermInMonths')}
       </div>
       <div className="field">
         <label htmlFor="riskBand">Risk band</label>
-        <select {...a11y('riskBand')} value={fields.riskBand} onChange={set('riskBand')}>
+        <select
+          {...a11y('riskBand')}
+          value={fields.riskBand}
+          onChange={set('riskBand')}
+          onBlur={validateField('riskBand')}
+        >
           <option value="">Select a risk band</option>
           {RISK_BANDS.map((band) => (
             <option key={band} value={band}>

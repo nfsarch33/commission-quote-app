@@ -42,4 +42,12 @@ describe('QuoteRequest', () => {
       ]);
     }
   });
+
+  it('uses "body" when the top-level payload is not an object', () => {
+    const r = QuoteRequest.safeParse([]);
+    expect(r.success).toBe(false);
+    if (!r.success) {
+      expect(toFieldErrors(r.error)[0]?.field).toBe('body');
+    }
+  });
 });

@@ -32,20 +32,21 @@ export function App() {
       <h1>Commission Quote</h1>
       <QuoteForm busy={busy} onSubmit={generate} />
 
-      {/* One polite live region, so screen readers hear loading, result and error changes. */}
-      <section aria-live="polite" aria-busy={busy} className="result">
-        {busy && <p>Generating your quote…</p>}
+      <section className="result" aria-busy={busy}>
+        <div aria-live="polite">
+          {busy && <p>Generating your quote…</p>}
 
-        {state.status === 'success' && (
-          <dl>
-            <dt>Quote ID</dt>
-            <dd>{state.quote.quoteId}</dd>
-            <dt>Commission rate</dt>
-            <dd>{percent.format(state.quote.commissionRate)}</dd>
-            <dt>Total commission</dt>
-            <dd>{aud.format(state.quote.totalCommission)}</dd>
-          </dl>
-        )}
+          {state.status === 'success' && (
+            <dl>
+              <dt>Quote ID</dt>
+              <dd>{state.quote.quoteId}</dd>
+              <dt>Commission rate</dt>
+              <dd>{percent.format(state.quote.commissionRate)}</dd>
+              <dt>Total commission</dt>
+              <dd>{aud.format(state.quote.totalCommission)}</dd>
+            </dl>
+          )}
+        </div>
 
         {state.status === 'error' && (
           <div role="alert" className="error">

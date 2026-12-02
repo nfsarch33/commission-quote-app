@@ -12,6 +12,7 @@
     "dev:web": "vite src/web",
     "build": "vite build src/web",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

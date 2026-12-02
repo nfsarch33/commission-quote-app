@@ -1,5 +1,6 @@
+import { EventEmitter } from 'node:events';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { QuoteResponse } from '../shared/quote';
 import { createVendorApp, type VendorOptions } from './app';
 import { isValidApiKey } from './auth';
@@ -281,19 +282,67 @@ describe('vendor hardening (contract v2)', () => {
 
   it('starts and gracefully stops the vendor server on an ephemeral port', async () => {
     const logs: Record<string, unknown>[] = [];
+    const signals = new EventEmitter();
+    const exits: number[] = [];
     const handle = await startVendorServer(
-      { VENDOR_API_KEY: 'valid-vendor-key', VENDOR_PORT: '0', FAILURE_RATE: '0', SLOW_RATE: '0' },
-      { log: (e) => logs.push(e), registerSignals: false },
+      { VENDOR_API_KEY: 'valid-vendor-key', VENDOR_PORT: '0', FAILURE_RATE: '', SLOW_RATE: '0' },
+      { log: (e) => logs.push(e), signals, exit: (code) => exits.push(code) },
     );
-    try {
-      const res = await fetch(`http://127.0.0.1:${handle.port}/healthz`, {
-        headers: { 'api-key': 'valid-vendor-key' },
-      });
-      expect(res.status).toBe(200);
-    } finally {
-      await handle.close();
-    }
+    const res = await fetch(`http://127.0.0.1:${handle.port}/healthz`, {
+      headers: { 'api-key': 'valid-vendor-key' },
+    });
+    expect(res.status).toBe(200);
+
+    signals.emit('SIGTERM');
+    await handle.close();
+    await handle.close(); // idempotent second close
+    await new Promise((r) => setTimeout(r, 10));
+    expect(exits).toEqual([0]);
     expect(logs.some((l) => l.msg === 'vendor_started')).toBe(true);
+    expect(logs.some((l) => l.msg === 'vendor_shutdown_signal')).toBe(true);
     expect(logs.some((l) => l.msg === 'vendor_stopped')).toBe(true);
+  });
+
+  it('handles unsupported charset (415), unexpected internal errors (500), and default logging', async () => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const appDefault = createVendorApp({
+        apiKey: KEY,
+        failureRate: 0,
+        slowRate: 0,
+        slowMs: 0,
+        latencyMs: [0, 0],
+        sleep: async () => {},
+      });
+      const utf16 = await request(appDefault)
+        .post('/v1/commission-quotes')
+        .set({ 'api-key': KEY, 'content-type': 'application/json; charset=iso-8859-1' })
+        .send(JSON.stringify(body));
+      expect(utf16.status).toBe(415);
+      expect(utf16.body.error.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+      expect(spy).toHaveBeenCalled();
+
+      const broken = vendor({
+        sleep: async () => {
+          throw 'unexpected-string';
+        },
+      });
+      const boom = await post(broken);
+      expect(boom.status).toBe(500);
+      expect(boom.body.error.code).toBe('INTERNAL_ERROR');
+
+      const realSleepApp = createVendorApp({
+        apiKey: KEY,
+        failureRate: 0,
+        slowRate: 0,
+        slowMs: 0,
+        latencyMs: [0, 1],
+        log: () => {},
+      });
+      const ok = await post(realSleepApp);
+      expect(ok.status).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -13,9 +13,15 @@ export type RunningBffServer = {
   close: () => Promise<void>;
 };
 
+export type SignalSource = {
+  once: (event: 'SIGTERM' | 'SIGINT', listener: () => void) => unknown;
+};
+
 export type StartBffOptions = {
   sink?: (line: string) => void;
   registerSignals?: boolean;
+  signals?: SignalSource;
+  exit?: (code: number) => void;
 };
 
 export async function startBffServer(
@@ -78,12 +84,15 @@ export async function startBffServer(
   };
 
   if (opts.registerSignals !== false) {
+    const target = opts.signals ?? process;
+    const exit = opts.exit ?? ((code: number) => process.exit(code));
     const onSignal = (signal: string) => {
       telemetry.log({ level: 'info', msg: 'bff_shutdown_signal', signal });
-      void close().then(() => process.exit(0));
+      void close().then(() => exit(0));
     };
-    process.once('SIGTERM', () => onSignal('SIGTERM'));
-    process.once('SIGINT', () => onSignal('SIGINT'));
+    for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+      target.once(sig, () => onSignal(sig));
+    }
   }
 
   return { server, port, close };
