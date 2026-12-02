@@ -1,18 +1,86 @@
-import { createVendorApp } from './app';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { createVendorApp, type VendorLogEntry } from './app.js';
+import { loadVendorConfig } from './config.js';
 
-const apiKey = process.env.VENDOR_API_KEY;
-if (!apiKey) {
-  console.error('VENDOR_API_KEY is not set. Copy .env.example to .env first.');
-  process.exit(1);
+export type RunningVendorServer = {
+  server: Server;
+  port: number;
+  close: () => Promise<void>;
+};
+
+export type StartVendorOptions = {
+  log?: (entry: VendorLogEntry) => void;
+  registerSignals?: boolean;
+};
+
+export async function startVendorServer(
+  env: NodeJS.ProcessEnv = process.env,
+  opts: StartVendorOptions = {},
+): Promise<RunningVendorServer> {
+  const config = loadVendorConfig(env);
+  const log = opts.log ?? ((entry: VendorLogEntry) => console.log(JSON.stringify(entry)));
+  const app = createVendorApp({
+    apiKey: config.VENDOR_API_KEY,
+    failureRate: config.FAILURE_RATE,
+    slowRate: config.SLOW_RATE,
+    slowMs: 3_000,
+    latencyMs: [100, 600],
+    maxIdempotencyEntries: config.IDEMPOTENCY_MAX_ENTRIES,
+    log,
+  });
+
+  const server = await new Promise<Server>((resolve, reject) => {
+    const s = app.listen(config.VENDOR_PORT, () => resolve(s));
+    s.on('error', reject);
+  });
+
+  const addr = server.address() as AddressInfo;
+  const port = addr.port;
+  log({ level: 'info', msg: 'vendor_started', port });
+
+  let closing: Promise<void> | undefined;
+  const close = () => {
+    if (closing) return closing;
+    closing = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        server.closeAllConnections?.();
+        resolve();
+      }, config.SHUTDOWN_TIMEOUT_MS);
+      timer.unref();
+      server.close((err) => {
+        clearTimeout(timer);
+        if (err) reject(err);
+        else {
+          log({ level: 'info', msg: 'vendor_stopped', port });
+          resolve();
+        }
+      });
+    });
+    return closing;
+  };
+
+  if (opts.registerSignals !== false) {
+    const onSignal = (signal: string) => {
+      log({ level: 'info', msg: 'vendor_shutdown_signal', signal });
+      void close().then(() => process.exit(0));
+    };
+    process.once('SIGTERM', () => onSignal('SIGTERM'));
+    process.once('SIGINT', () => onSignal('SIGINT'));
+  }
+
+  return { server, port, close };
 }
 
-const port = Number(process.env.VENDOR_PORT ?? 4000);
-const app = createVendorApp({
-  apiKey,
-  failureRate: Number(process.env.FAILURE_RATE ?? 0.2),
-  slowRate: Number(process.env.SLOW_RATE ?? 0.05),
-  slowMs: 3_000,
-  latencyMs: [100, 600],
-});
+const isEntrypoint =
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
 
-app.listen(port, () => console.log(`Mock vendor listening on http://localhost:${port}`));
+/* v8 ignore start */
+if (isEntrypoint) {
+  startVendorServer().catch((err) => {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  });
+}
+/* v8 ignore stop */

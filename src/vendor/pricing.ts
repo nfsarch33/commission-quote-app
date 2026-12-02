@@ -1,4 +1,4 @@
-import type { QuoteRequest, RiskBand } from '../shared/quote';
+import type { QuoteRequest, RiskBand } from '../shared/quote.js';
 
 // Mock pricing. The real vendor owns this formula; these rates are our test data.
 // Basis points (1 bp = 0.01%) keep the maths in integers.
