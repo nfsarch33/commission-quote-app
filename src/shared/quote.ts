@@ -15,18 +15,22 @@ const hasAtMostTwoDecimals = (n: number) => Math.abs(n * 100 - Math.round(n * 10
 
 export const QuoteRequest = z.object({
   loanAmount: z
-    .number({ required_error: 'Enter a loan amount', invalid_type_error: 'Loan amount must be a number' })
+    .number({
+      error: (iss) => (iss.input === undefined ? 'Enter a loan amount' : 'Loan amount must be a number'),
+    })
     .finite('Loan amount must be a number')
     .min(LIMITS.minAmount, `Loan amount must be at least $${LIMITS.minAmount.toLocaleString('en-AU')}`)
     .max(LIMITS.maxAmount, `Loan amount must be at most $${LIMITS.maxAmount.toLocaleString('en-AU')}`)
     .refine(hasAtMostTwoDecimals, 'Loan amount can have at most 2 decimal places'),
   loanTermInMonths: z
-    .number({ required_error: 'Enter a loan term', invalid_type_error: 'Loan term must be a number' })
+    .number({
+      error: (iss) => (iss.input === undefined ? 'Enter a loan term' : 'Loan term must be a number'),
+    })
     .int('Loan term must be a whole number of months')
     .min(LIMITS.minTerm, `Loan term must be at least ${LIMITS.minTerm} month`)
     .max(LIMITS.maxTerm, `Loan term must be at most ${LIMITS.maxTerm} months`),
   riskBand: z.enum(RISK_BANDS, {
-    errorMap: () => ({ message: 'Choose a risk band: LOW, MEDIUM or HIGH' }),
+    error: 'Choose a risk band: LOW, MEDIUM or HIGH',
   }),
 });
 export type QuoteRequest = z.infer<typeof QuoteRequest>;
