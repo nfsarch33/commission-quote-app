@@ -10,13 +10,18 @@
     "dev:vendor": "tsx watch --env-file=.env src/vendor/server.ts",
     "dev:bff": "tsx watch --env-file=.env src/bff/server.ts",
     "dev:web": "vite src/web",
-    "build": "vite build src/web",
+    "build:server": "tsc -p tsconfig.build.json",
+    "build:web": "vite build src/web --outDir ../../dist/web --emptyOutDir",
+    "build": "npm run build:server && npm run build:web",
+    "start": "node dist/bff/server.js",
+    "start:vendor": "node dist/vendor/server.js",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "ci": "npm run lint && npm run typecheck && npm test"
+    "ci": "npm run lint && npm run typecheck && npm run test:coverage && npm run build"
   },
   "dependencies": {
     "express": "^5.3.0",
@@ -26,6 +31,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.65.2",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",

@@ -1,8 +1,14 @@
 node_modules/
 dist/
 coverage/
+playwright-report/
+test-results/
 .env
 *.log
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
 # planning notes, kept out of the submission
 PLAN.md
 eval/
