@@ -1,0 +1,434 @@
+openapi: 3.1.0
+info:
+  title: Commission Quote API
+  version: 2.0.0
+  description: >-
+    Canonical contract shared by the Browser UI, Backend-for-Frontend (BFF),
+    and upstream Commission Quote Vendor API.
+servers:
+  - url: http://localhost:3000
+    description: Local BFF server
+  - url: http://localhost:4000
+    description: Local mock vendor server (internal only)
+
+paths:
+  /api/quotes:
+    post:
+      operationId: createQuote
+      summary: Generate a loan commission quote via the BFF
+      description: >-
+        Validates the loan parameters, calls the upstream vendor using the
+        server-side api-key and a single Idempotency-Key across retries, and
+        returns the quote or a safe structured error with a correlation ID.
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/TraceparentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteRequest'
+      responses:
+        '200':
+          description: Commission quote generated
+          headers:
+            x-request-id:
+              $ref: '#/components/headers/RequestId'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResponse'
+        '400':
+          description: Validation error or malformed JSON
+          headers:
+            x-request-id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorBody'
+        '405':
+          description: Method not allowed
+          headers:
+            Allow:
+              schema:
+                type: string
+                const: POST
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorBody'
+        '413':
+          description: Request payload exceeds 10kb limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorBody'
+        '500':
+          description: Unexpected internal BFF error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorBody'
+        '502':
+          description: Upstream vendor rejected request (4xx) or violated response contract
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorBody'
+        '503':
+          description: Upstream vendor transiently unavailable or circuit breaker open
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorBody'
+        '504':
+          description: Upstream vendor timed out across all attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorBody'
+
+  /healthz:
+    get:
+      operationId: getHealthz
+      summary: Process liveness probe (never checks upstream vendor)
+      responses:
+        '200':
+          description: Process is alive
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /readyz:
+    get:
+      operationId: getReadyz
+      summary: Service readiness probe (503 while shutting down; vendor status is informational)
+      responses:
+        '200':
+          description: Service is ready to receive traffic
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadyResponse'
+        '503':
+          description: Service is draining on shutdown
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShuttingDownResponse'
+
+  /v1/commission-quotes:
+    post:
+      operationId: vendorCreateQuote
+      summary: Upstream third-party vendor quote endpoint (server-to-server only)
+      security:
+        - VendorApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/TraceparentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteRequest'
+      responses:
+        '200':
+          description: Priced or idempotently replayed commission quote
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResponse'
+        '400':
+          description: Malformed JSON or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorErrorBody'
+        '401':
+          description: Missing or invalid api-key
+          headers:
+            WWW-Authenticate:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorErrorBody'
+        '405':
+          description: Method not allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorErrorBody'
+        '409':
+          description: Same Idempotency-Key is currently in progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorErrorBody'
+        '413':
+          description: Payload exceeds 10kb limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorErrorBody'
+        '415':
+          description: Unsupported media type or charset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorErrorBody'
+        '422':
+          description: Idempotency-Key reused with a different request payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorErrorBody'
+        '500':
+          description: Simulated or unexpected vendor failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorErrorBody'
+        '503':
+          description: Simulated transient vendor unavailability
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorErrorBody'
+
+components:
+  securitySchemes:
+    VendorApiKey:
+      type: apiKey
+      in: header
+      name: api-key
+
+  parameters:
+    RequestIdHeader:
+      name: x-request-id
+      in: header
+      required: false
+      schema:
+        type: string
+        pattern: '^[\w-]{1,64}$'
+    TraceparentHeader:
+      name: traceparent
+      in: header
+      required: false
+      schema:
+        type: string
+        pattern: '^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$'
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+
+  headers:
+    RequestId:
+      description: Request correlation identifier
+      schema:
+        type: string
+    Traceparent:
+      description: W3C Trace Context header
+      schema:
+        type: string
+    NoStore:
+      description: Prevents browser and proxy caching of financial quote data
+      schema:
+        type: string
+        const: no-store
+    RetryAfter:
+      description: Suggested delay in whole seconds before retrying
+      schema:
+        type: string
+
+  schemas:
+    RiskBand:
+      type: string
+      enum:
+        - LOW
+        - MEDIUM
+        - HIGH
+
+    QuoteRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - loanAmount
+        - loanTermInMonths
+        - riskBand
+      properties:
+        loanAmount:
+          type: number
+          minimum: 1000
+          maximum: 10000000
+          description: Loan principal in AUD (at most 2 decimal places)
+        loanTermInMonths:
+          type: integer
+          minimum: 1
+          maximum: 360
+          description: Whole number of months
+        riskBand:
+          $ref: '#/components/schemas/RiskBand'
+
+    QuoteResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - quoteId
+        - commissionRate
+        - totalCommission
+      properties:
+        quoteId:
+          type: string
+          minLength: 1
+        commissionRate:
+          type: number
+          minimum: 0
+        totalCommission:
+          type: number
+          minimum: 0
+
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_ERROR
+        - BAD_JSON
+        - PAYLOAD_TOO_LARGE
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - UPSTREAM_TIMEOUT
+        - UPSTREAM_UNAVAILABLE
+        - UPSTREAM_CIRCUIT_OPEN
+        - UPSTREAM_ERROR
+        - UPSTREAM_BAD_RESPONSE
+        - INTERNAL_ERROR
+
+    FieldError:
+      type: object
+      additionalProperties: false
+      required:
+        - field
+        - message
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+
+    ApiErrorDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+        requestId:
+          type: string
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    ApiErrorBody:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          $ref: '#/components/schemas/ApiErrorDetail'
+
+    VendorErrorDetail:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        issues:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    VendorErrorBody:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          $ref: '#/components/schemas/VendorErrorDetail'
+
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          const: ok
+
+    ReadyResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - vendor
+      properties:
+        status:
+          type: string
+          const: ready
+        vendor:
+          type: string
+          enum:
+            - reachable
+            - unreachable
+
+    ShuttingDownResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          const: shutting_down

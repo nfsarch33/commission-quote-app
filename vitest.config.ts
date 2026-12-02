@@ -9,7 +9,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.test.{ts,tsx}', 'src/web/test-setup.ts', 'src/web/vite.config.ts', '**/dist/**'],
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/generated/**', 'src/web/test-setup.ts', 'src/web/vite.config.ts', '**/dist/**'],
       reporter: ['text', 'json-summary', 'lcov'],
       thresholds: {
         lines: 95,
