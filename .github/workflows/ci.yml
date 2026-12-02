@@ -49,6 +49,10 @@ jobs:
           EOF
       - name: Build for production
         run: npm run build
+      - name: AI-coding guardrails & OpenAPI codegen drift gate
+        run: npm run guardrails
+      - name: Mutation smoke gate (4 targeted mutants)
+        run: npm run test:mutation
       - name: Keep the coverage report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

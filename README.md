@@ -24,8 +24,10 @@ Open [http://localhost:3000](http://localhost:3000). The BFF serves the compiled
 ### Verify everything
 
 ```bash
-npm run ci          # lint + typecheck + 113 tests (>=95% coverage gate) + production build
-npm run test:e2e    # Playwright Chromium E2E against the built BFF + mock vendor
+npm run ci            # lint + typecheck + 117 tests (>=95% coverage) + build + OpenAPI/AI guardrails
+npm run test:mutation # automated 4-mutant security/financial/idempotency/resilience smoke gate
+npm run test:e2e      # Playwright Chromium E2E against the built BFF + mock vendor
+npm run codegen       # regenerate src/generated/openapi.ts from contracts/openapi.yaml
 ```
 
 ## How it works (plain language)
@@ -49,7 +51,7 @@ To keep the 4-hour core easy to read and extend during pair programming while st
 | **Core solution** | Shared Zod 4 contract, React quote form with AUD formatting & retry, Express BFF holding `api-key`, retry/timeout/idempotency, mock vendor with integer half-up pricing and chaos simulation | `src/shared/`, `src/web/`, `src/bff/`, `src/vendor/` |
 | **Hardening & resilience** | Circuit breaker (injected clock), whole-call deadline, `redirect: 'error'` anti-exfiltration, stalled-body timeout classification, failed-body cancellation, single-flight `409`/`422` bounded idempotency, client-disconnect abort, security & `no-store` headers, graceful shutdown | `src/bff/circuitBreaker.ts`, `src/bff/vendorClient.ts`, `src/vendor/app.ts` |
 | **Observability & operability** | `x-request-id` + W3C `traceparent` propagation, structured JSON access logs, CloudWatch Embedded Metric Format (`LOG_FORMAT=emf`), `/healthz` (liveness) & `/readyz` (readiness), runbook & ADRs | `src/bff/correlation.ts`, `src/bff/telemetry.ts`, `docs/operations.md`, `docs/decisions.md` |
-| **Quality & CI/CD** | 113 unit/integration tests enforcing **95 %** lines/statements/functions/branches, 4 named mutants killed, 3 Playwright Chromium E2E tests, SHA-pinned GitHub Actions (`ci.yml`, `release.yml`), Trivy/Gitleaks/Hadolint/actionlint, Dependabot | `.github/workflows/`, `e2e/`, `vitest.config.ts` |
+| **Quality & CI/CD** | Canonical OpenAPI 3.1 contract (`contracts/openapi.yaml`) with `openapi-typescript` codegen + Zod 4 JSON-Schema drift tests, 117 unit/integration tests enforcing **95 %** lines/statements/functions/branches, automated CI mutation gate (4/4 killed), anti-shortcut & bundle-leak guardrails, 3 Playwright Chromium E2E tests, SHA-pinned GitHub Actions (`ci.yml`, `codeql.yml`, `release.yml`), Trivy/Gitleaks/Hadolint/actionlint, Dependabot | `contracts/`, `scripts/`, `.github/workflows/`, `e2e/`, `vitest.config.ts` |
 | **Cloud infrastructure (AWS)** | Multi-stage non-root Alpine image, `docker-compose.yml`, Terraform stack (ECS Fargate, TLS 1.3 ALB, KMS-encrypted Secrets Manager/Logs/SNS, EMF alarms & dashboard, EKS mapping) — validated only, never auto-applied | `Dockerfile`, `docker-compose.yml`, `infra/` |
 
 ## API error contract
