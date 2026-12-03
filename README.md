@@ -1,6 +1,12 @@
-# Commission Quote App
+# Commission Quote App (TypeScript · Express 5 · React 18)
 
-Generates loan commission quotes from a React UI through a hardened Node/Express **Backend-for-Frontend (BFF)** to a third-party vendor API, keeping the vendor API key strictly server-side.
+[![CI](https://github.com/nfsarch33/commission-quote-app/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nfsarch33/commission-quote-app/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/nfsarch33/commission-quote-app/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/nfsarch33/commission-quote-app/actions/workflows/codeql.yml)
+[![Release](https://github.com/nfsarch33/commission-quote-app/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/nfsarch33/commission-quote-app/actions/workflows/release.yml)
+
+Generates loan commission quotes from a React 18 UI through a hardened Node 24 / Express 5 **Backend-for-Frontend (BFF)** to a third-party vendor API, keeping the vendor API key strictly server-side.
+
+> **Companion implementation (same OpenAPI 3.1 contract):** also implemented in **Python 3.12 (FastAPI + Pydantic v2) + Next.js 16 (React 19)** at [`nfsarch33/commission-quote-app-python-next`](https://github.com/nfsarch33/commission-quote-app-python-next) — sharing the identical [`contracts/openapi.yaml`](contracts/openapi.yaml) spec, resilience invariants, ≥95 % coverage floor, AI-coding CI guardrails, and AWS ECS Fargate Terraform architecture.
 
 ## Start here (pick one)
 
