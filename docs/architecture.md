@@ -67,7 +67,7 @@ sequenceDiagram
     BFF->>Vendor: Attempt 1 (api-key, Idempotency-Key=K, traceparent)
     alt Transient failure (503 / 500 / 429 / 408 / 409 / timeout / stalled body)
       Vendor-->>BFF: 503 + Retry-After: 1 (or timeout at 2000ms)
-      BFF->>BFF: Cancel response body; honour Retry-After (<=2s) or 200ms+jitter
+      BFF->>BFF: Cancel response body, honour Retry-After (<=2s) or 200ms+jitter
       BFF->>Vendor: Attempt 2 (same Idempotency-Key=K)
       Vendor-->>BFF: 200 {quoteId, commissionRate, totalCommission}
       BFF->>BFF: Validate response against QuoteResponse schema
@@ -76,7 +76,7 @@ sequenceDiagram
       BFF-->>Broker: 200 QuoteResponse (Cache-Control: no-store)
     else Non-transient 4xx (e.g. 401 bad key)
       Vendor-->>BFF: 401 UNAUTHORIZED (WWW-Authenticate: ApiKey)
-      BFF->>BFF: Cancel body; log detail server-side only; do NOT retry
+      BFF->>BFF: Cancel body, log detail server-side only (no retry)
       BFF-->>Broker: 502 UPSTREAM_ERROR (generic message + requestId)
     end
   end
@@ -86,13 +86,13 @@ sequenceDiagram
 
 ```mermaid
 stateDiagram-v2
+  direction LR
   [*] --> Closed
-  Closed --> Closed: Success (reset failure count)
-  Closed --> Open: 5 consecutive timeout/unavailable calls
-  Open --> Open: Requests fast-fail 503 UPSTREAM_CIRCUIT_OPEN
-  Open --> HalfOpen: 10s open window elapsed (allow 1 probe)
-  HalfOpen --> Closed: Probe succeeds (200 valid quote)
-  HalfOpen --> Open: Probe fails (re-open for 10s)
+  Closed --> Open: 5 consecutive fails
+  Open --> HalfOpen: 10s elapsed (1 probe)
+  HalfOpen --> Closed: Probe 200 (reset)
+  HalfOpen --> Open: Probe fails (re-open)
+  Open --> Open: Fast-fail 503
 ```
 
 ## 4. AWS production deployment topology (`infra/`)
@@ -105,7 +105,7 @@ flowchart TB
       ALB
     end
     subgraph Private["Private Subnets (2+ AZs, no public IP)"]
-      ECS["ECS Fargate Service (desired 2, autoscale 2..4)\nNon-root node · read-only root FS\n/healthz liveness · 15s stopTimeout"]
+      ECS["ECS Fargate Service (desired 2, autoscale 2..4)\nNon-root (1000:1000) · read-only root FS\n/healthz liveness · 15s stopTimeout"]
     end
   end
   ALB -->|"HTTP :3000 (SG restricted)"| ECS

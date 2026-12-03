@@ -72,9 +72,9 @@ Run `git log --oneline --reverse` to inspect each verifiable stage in order:
 4. **Tests (TDD RED)** — contract, vendor, BFF, circuit breaker, and UI tests written before implementation (proven failing against stubs).
 5. **Implementation (TDD GREEN)** — full hardened vendor, BFF, and React UI passing **117/117** tests at **≥95 %** coverage.
 6. **Test validation & CI/CD** — Playwright E2E, multi-stage Docker, AWS Terraform, AI guardrails, 4-mutant gate, CodeQL, and SHA-pinned Actions.
-7. **Bug fixes & doc polish** — stale contract doc fixes, ADR-009, and ELI5 / ADHD-friendly documentation.
+7. **Bug fixes & doc polish** — runtime container CVE/UID hardening, live CI/Release/CodeQL fixes, Mermaid/SVG diagram fixes, ADR-009, and ELI5 / ADHD-friendly documentation.
 
-## Core brief vs. production foundation
+## Architecture layers & quality bar
 
 | Layer | What is included | Where |
 |---|---|---|
