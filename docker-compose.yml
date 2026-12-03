@@ -1,0 +1,39 @@
+# Runs the app the way it runs in production: the built single-page app served by the BFF,
+# which calls the mock vendor. Copy .env.example to .env first; VENDOR_API_KEY is required.
+services:
+  vendor:
+    build: .
+    command: ["node", "dist/vendor/server.js"]
+    environment:
+      VENDOR_API_KEY: ${VENDOR_API_KEY:?Set VENDOR_API_KEY in .env (copy .env.example)}
+      FAILURE_RATE: ${FAILURE_RATE:-0.2}
+      SLOW_RATE: ${SLOW_RATE:-0.05}
+    # No ports are published: the vendor is reachable only inside the compose network,
+    # so the browser can never call it directly.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/healthz', { headers: { 'api-key': process.env.VENDOR_API_KEY } }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      VENDOR_BASE_URL: http://vendor:4000
+      VENDOR_API_KEY: ${VENDOR_API_KEY:?Set VENDOR_API_KEY in .env (copy .env.example)}
+      # The mock vendor is plain http inside the compose network, so say so explicitly.
+      ALLOW_INSECURE_VENDOR_URL: "true"
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+    depends_on:
+      vendor:
+        condition: service_healthy
+    # Longer than SHUTDOWN_TIMEOUT_MS, so a stopping container finishes its in-flight requests.
+    stop_grace_period: 15s

@@ -1,0 +1,23 @@
+# Everything here is copied into the image build unless ignored.
+.git
+.github
+.gitignore
+.gitattributes
+node_modules
+dist
+coverage
+playwright-report
+test-results
+eval
+infra
+docs
+.env
+.env.*
+!.env.example
+*.log
+*.md
+*.pdf
+.nvmrc
+**/*.test.ts
+**/*.test.tsx
+**/test-setup.ts
