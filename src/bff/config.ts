@@ -1,34 +1,54 @@
-export type Config = {
-  NODE_ENV: 'development' | 'test' | 'production';
-  VENDOR_API_KEY: string;
-  VENDOR_BASE_URL: string;
-  ALLOW_INSECURE_VENDOR_URL: boolean;
-  BFF_PORT: number;
-  VENDOR_TIMEOUT_MS: number;
-  VENDOR_MAX_RETRIES: number;
-  VENDOR_TOTAL_BUDGET_MS: number;
-  BREAKER_FAILURE_THRESHOLD: number;
-  BREAKER_OPEN_MS: number;
-  WEB_DIST_DIR?: string;
-  LOG_LEVEL: 'debug' | 'info' | 'warn' | 'error';
-  LOG_FORMAT: 'json' | 'emf';
-  SHUTDOWN_TIMEOUT_MS: number;
-};
+import { z } from 'zod';
 
-export function loadConfig(_env: NodeJS.ProcessEnv): Config {
-  return {
-    NODE_ENV: 'test',
-    VENDOR_API_KEY: 'stub-vendor-api-key-0000',
-    VENDOR_BASE_URL: 'http://127.0.0.1:4000',
-    ALLOW_INSECURE_VENDOR_URL: true,
-    BFF_PORT: 3000,
-    VENDOR_TIMEOUT_MS: 2000,
-    VENDOR_MAX_RETRIES: 2,
-    VENDOR_TOTAL_BUDGET_MS: 8000,
-    BREAKER_FAILURE_THRESHOLD: 5,
-    BREAKER_OPEN_MS: 10_000,
-    LOG_LEVEL: 'info',
-    LOG_FORMAT: 'json',
-    SHUTDOWN_TIMEOUT_MS: 10_000,
-  };
+const numericString = (schema: z.ZodNumber, fallback: number) =>
+  z.preprocess((val) => {
+    if (val === undefined || val === '') return undefined;
+    const n = Number(val);
+    return Number.isNaN(n) ? val : n;
+  }, schema.default(fallback));
+
+const boolString = z.preprocess((val) => {
+  if (val === undefined || val === '') return false;
+  if (val === 'true' || val === '1') return true;
+  if (val === 'false' || val === '0') return false;
+  return val;
+}, z.boolean());
+
+const Env = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    VENDOR_API_KEY: z.string().min(16, 'VENDOR_API_KEY must be set (16+ characters)'),
+    VENDOR_BASE_URL: z.string().url(),
+    ALLOW_INSECURE_VENDOR_URL: boolString,
+    BFF_PORT: numericString(z.number().int().min(0).max(65_535), 3000),
+    VENDOR_TIMEOUT_MS: numericString(z.number().int().min(50).max(30_000), 2000),
+    VENDOR_MAX_RETRIES: numericString(z.number().int().min(0).max(5), 2),
+    VENDOR_TOTAL_BUDGET_MS: numericString(z.number().int().min(100).max(60_000), 8000),
+    BREAKER_FAILURE_THRESHOLD: numericString(z.number().int().min(1).max(100), 5),
+    BREAKER_OPEN_MS: numericString(z.number().int().min(1_000).max(300_000), 10_000),
+    WEB_DIST_DIR: z.string().min(1).optional(),
+    LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+    LOG_FORMAT: z.enum(['json', 'emf']).default('json'),
+    SHUTDOWN_TIMEOUT_MS: numericString(z.number().int().min(100).max(60_000), 10_000),
+  })
+  .superRefine((cfg, ctx) => {
+    if (cfg.NODE_ENV === 'production' && !cfg.VENDOR_BASE_URL.startsWith('https://') && !cfg.ALLOW_INSECURE_VENDOR_URL) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['VENDOR_BASE_URL'],
+        message: 'VENDOR_BASE_URL must use https:// in production unless ALLOW_INSECURE_VENDOR_URL=true',
+      });
+    }
+  });
+
+export type Config = z.infer<typeof Env>;
+
+// Fail fast at startup rather than on the first user request.
+export function loadConfig(env: NodeJS.ProcessEnv): Config {
+  const parsed = Env.safeParse(env);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+    throw new Error(`Invalid BFF configuration:\n  ${problems.join('\n  ')}`);
+  }
+  return parsed.data;
 }
