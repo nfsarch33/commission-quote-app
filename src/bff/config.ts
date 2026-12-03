@@ -27,7 +27,6 @@ const Env = z
     BREAKER_FAILURE_THRESHOLD: numericString(z.number().int().min(1).max(100), 5),
     BREAKER_OPEN_MS: numericString(z.number().int().min(1_000).max(300_000), 10_000),
     WEB_DIST_DIR: z.string().min(1).optional(),
-    LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
     LOG_FORMAT: z.enum(['json', 'emf']).default('json'),
     SHUTDOWN_TIMEOUT_MS: numericString(z.number().int().min(100).max(60_000), 10_000),
   })

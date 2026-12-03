@@ -79,7 +79,6 @@ resource "aws_ecs_task_definition" "app" {
           { name = "VENDOR_BASE_URL", value = local.effective_vendor_base_url },
           { name = "ALLOW_INSECURE_VENDOR_URL", value = var.enable_mock_vendor ? "true" : "false" },
           { name = "LOG_FORMAT", value = "emf" },
-          { name = "LOG_LEVEL", value = "info" },
           { name = "SHUTDOWN_TIMEOUT_MS", value = "10000" },
         ]
 

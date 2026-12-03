@@ -25,7 +25,6 @@ Both services validate all configuration at startup with Zod 4 and exit non-zero
 | `BREAKER_OPEN_MS` | No | `10000` | Cooldown before half-open probe |
 | `WEB_DIST_DIR` | No | — | Directory containing built Vite SPA (`dist/web` in container) |
 | `LOG_FORMAT` | No | `json` | `json` (local) or `emf` (CloudWatch Embedded Metric Format) |
-| `LOG_LEVEL` | No | `info` | `debug` \| `info` \| `warn` \| `error` |
 | `SHUTDOWN_TIMEOUT_MS` | No | `10000` | Graceful drain window (container `stopTimeout` is `15s`) |
 
 ### Mock Vendor (`src/vendor/config.ts`)

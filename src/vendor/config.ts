@@ -13,7 +13,6 @@ const VendorEnv = z.object({
   FAILURE_RATE: numericString(z.number().min(0).max(1), 0.2),
   SLOW_RATE: numericString(z.number().min(0).max(1), 0.05),
   IDEMPOTENCY_MAX_ENTRIES: numericString(z.number().int().min(1).max(1_000_000), 10_000),
-  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   SHUTDOWN_TIMEOUT_MS: numericString(z.number().int().min(100).max(60_000), 10_000),
 });
 
