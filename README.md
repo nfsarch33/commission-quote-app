@@ -4,9 +4,7 @@
 [![CodeQL](https://github.com/nfsarch33/commission-quote-app/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/nfsarch33/commission-quote-app/actions/workflows/codeql.yml)
 [![Release](https://github.com/nfsarch33/commission-quote-app/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/nfsarch33/commission-quote-app/actions/workflows/release.yml)
 
-Generates loan commission quotes from a React 18 UI through a hardened Node 24 / Express 5 **Backend-for-Frontend (BFF)** to a third-party vendor API, keeping the vendor API key strictly server-side.
-
-> **Companion implementation (same OpenAPI 3.1 contract):** also implemented in **Python 3.12 (FastAPI + Pydantic v2) + Next.js 16 (React 19)** at [`nfsarch33/commission-quote-app-python-next`](https://github.com/nfsarch33/commission-quote-app-python-next) — sharing the identical [`contracts/openapi.yaml`](contracts/openapi.yaml) spec, resilience invariants, ≥95 % coverage floor, AI-coding CI guardrails, and AWS ECS Fargate Terraform architecture.
+Generates loan commission quotes from a React 18 UI through a Node 24 / Express 5 **Backend-for-Frontend (BFF)** to a simulated third-party vendor API, keeping the vendor API key strictly server-side.
 
 ## Start here (pick one)
 
@@ -40,13 +38,13 @@ Open [http://localhost:3000](http://localhost:3000). The BFF serves the built Re
 ### Verify all quality gates
 
 ```bash
-npm run ci            # lint + typecheck + 117 tests (>=95% all 4 metrics) + build + OpenAPI/AI guardrails
+npm run ci            # lint + typecheck + 117 tests (95.05% branches / 99.24% lines) + build + guardrails
 npm run test:mutation # 4-mutant security/financial/idempotency/resilience smoke gate
 npm run test:e2e      # 3 Playwright Chromium E2E tests against built BFF + mock vendor
 npm run codegen       # regenerate src/generated/openapi.ts from contracts/openapi.yaml
 ```
 
-## How it works (ELI5)
+## How it works (plain English)
 
 **What it does:** Turns three loan inputs into an exact commission quote without ever sending the vendor's secret API key to the browser.
 
@@ -55,10 +53,10 @@ npm run codegen       # regenerate src/generated/openapi.ts from contracts/opena
 1. **You (the browser)** slide a loan slip under the glass (`POST /api/quotes`). You never see the vault key.
 2. **The teller (the BFF)** checks the numbers against the shared rulebook (`contracts/openapi.yaml` + Zod 4) before walking away.
 3. **The teller steps into the back room** with the vault key (`api-key`) and asks the **pricing desk (Vendor API)** for a quote.
-4. **If the pricing desk hiccups or stalls**, the teller retries up to twice using the same ticket number (`Idempotency-Key`) so you are never quoted twice. Five straight failures trip a 10-second circuit breaker.
-5. **The teller slides back the quote** (or a plain-English error with a reference ID) and logs metrics for operators.
+4. **If the pricing desk hiccups or stalls**, the BFF's own retries (up to 2) reuse one `Idempotency-Key` so retries of the same server call do not double-quote (clicking **Try again** in the UI starts a new request with a fresh key). Five straight vendor failures trip a 10-second circuit breaker.
+5. **The teller slides back the quote** (or a plain-English error with a reference ID) and logs structured telemetry.
 
-**Why it matters:** A leaked browser bundle exposes zero secrets, slow vendor calls never cause duplicate quotes, and bad vendor outages fail fast instead of hanging the UI.
+**Why it matters:** A leaked browser bundle exposes zero secrets, BFF retries reuse one `Idempotency-Key`, and sustained vendor outages fail fast instead of hanging the UI.
 
 ```mermaid
 flowchart LR
@@ -68,27 +66,38 @@ flowchart LR
 
 Full Mermaid diagrams (topology, sequence, circuit breaker, AWS ECS Fargate): [`docs/architecture.md`](docs/architecture.md) · Interactive viewer: [`docs/architecture.html`](docs/architecture.html).
 
-## How this repo was built (7-stage TDD history)
+## Beyond the brief
 
-Run `git log --oneline --reverse` to inspect each verifiable stage in order:
+The core take-home is the React quote form (`src/web/`), the Express BFF holding `api-key` (`src/bff/`), the mock vendor (`src/vendor/`), the shared contract (`src/shared/`), and the core tests.
+
+To show how the same core extends toward production, the repository also includes optional extras that sit outside the 4-hour brief:
+
+- **AWS Terraform (`infra/`, ~1,065 lines):** ECS Fargate, TLS 1.3 ALB, KMS-encrypted Secrets Manager/Logs, and CloudWatch alarms — validated offline only, never deployed.
+- **Release & SAST workflows:** `.github/workflows/release.yml` (GHCR container publish) and `.github/workflows/codeql.yml`.
+- **AI-coding CI checks:** `scripts/guardrails.mjs` (OpenAPI drift, anti-shortcut, built-bundle secret scan) and `scripts/mutation-gate.mjs` (4 targeted mutants).
+- **Operational hardening:** in-memory circuit breaker (`src/bff/circuitBreaker.ts`) and CloudWatch EMF metrics (`src/bff/telemetry.ts`).
+
+## Repository history and structure
+
+The work was built iteratively with AI assistance, then reorganised into reviewable stages (design, contract, stubs, tests, implementation, CI, and follow-up fixes). The stage commits show the structure of the codebase, not the chronological order the work was originally done in. The original iteration is preserved in closed PR #1.
 
 1. **Designs & architecture** — diagrams, interactive HTML viewer, ADRs, and operations runbook.
-2. **Contract (API)** — canonical OpenAPI 3.1.0 spec (`contracts/openapi.yaml`), generated TS types, and shared Zod 4 schemas.
-3. **Stubs, servers & mocks** — compilable BFF, mock vendor, and React shell stubs (`tsc --noEmit` green).
-4. **Tests (TDD RED)** — contract, vendor, BFF, circuit breaker, and UI tests written before implementation (proven failing against stubs).
-5. **Implementation (TDD GREEN)** — full hardened vendor, BFF, and React UI passing **117/117** tests at **≥95 %** coverage.
-6. **Test validation & CI/CD** — Playwright E2E, multi-stage Docker, AWS Terraform, AI guardrails, 4-mutant gate, CodeQL, and SHA-pinned Actions.
-7. **Bug fixes & doc polish** — runtime container CVE/UID hardening, live CI/Release/CodeQL fixes, Mermaid/SVG diagram fixes, ADR-009, and ELI5 / ADHD-friendly documentation.
+2. **Contract (API)** — OpenAPI 3.1.0 spec (`contracts/openapi.yaml`), generated TS types, and shared Zod 4 schemas.
+3. **Stubs & server shells** — compilable BFF, mock vendor, and React shell interfaces.
+4. **Test suites** — contract, vendor, BFF, circuit breaker, and UI tests.
+5. **Implementation** — hardened mock vendor, BFF resilience layer, and React UI.
+6. **Validation & CI/CD** — Playwright E2E, Docker, AWS Terraform, guardrails, mutation gate, CodeQL, and SHA-pinned Actions.
+7. **Fixes & plain-English docs** — runtime container CVE/UID hardening, CI/CodeQL/diagram fixes, client-abort breaker fix, local-only `/readyz`, dead config cleanup, ADR-009, and plain-English documentation.
 
-## Architecture layers & quality bar
+## Architecture layers & verified checks
 
-| Layer | What is included | Where |
+| Layer | Verified result | Where |
 |---|---|---|
 | **Contract-first core** | OpenAPI 3.1.0 spec, `openapi-typescript` codegen, shared Zod 4 schema & error contract, integer basis-points half-up pricing | `contracts/`, `src/generated/`, `src/shared/` |
-| **Hardening & resilience** | Circuit breaker (injected clock), 8 s whole-call budget, `redirect: 'error'`, stalled-body timeout, `409`/`422` bounded LRU idempotency, security + `no-store` headers, graceful shutdown | `src/bff/`, `src/vendor/` |
+| **Hardening & resilience** | Circuit breaker (client disconnects excluded), 8 s whole-call budget, `redirect: 'error'`, stalled-body timeout, `409`/`422` bounded LRU idempotency, security + `no-store` headers, local-only `/readyz`, graceful shutdown | `src/bff/`, `src/vendor/` |
 | **Observability** | `x-request-id` + W3C `traceparent`, structured JSON logs, CloudWatch EMF (`LOG_FORMAT=emf`), `/healthz` & `/readyz` | `src/bff/correlation.ts`, `src/bff/telemetry.ts`, `docs/operations.md` |
-| **Quality & AI CI gates** | **117 tests** (**≥95 %** lines/statements/functions/branches), `scripts/guardrails.mjs` (codegen drift, anti-shortcut, bundle secret scan), `scripts/mutation-gate.mjs` (**4/4 killed**), 3 Chromium E2E, SHA-pinned CI + CodeQL + Trivy + Gitleaks | `scripts/`, `.github/workflows/`, `e2e/`, `vitest.config.ts` |
-| **Cloud infra (AWS)** | Multi-stage non-root Alpine image, `docker-compose.yml`, offline-validated ECS Fargate + TLS 1.3 ALB + KMS Secrets/Logs + EMF alarms Terraform | `Dockerfile`, `docker-compose.yml`, `infra/` |
+| **Quality & CI gates** | **117 tests** (**97.99 %** stmts / **95.05 %** branches / **96.12 %** funcs / **99.24 %** lines; 95 % gate), `scripts/guardrails.mjs`, `scripts/mutation-gate.mjs` (**4/4 killed**), **3/3** Chromium E2E, SHA-pinned CI + CodeQL + Trivy + Gitleaks | `scripts/`, `.github/workflows/`, `e2e/`, `vitest.config.ts` |
+| **Cloud infra (AWS)** | Multi-stage non-root Alpine image (`1000:1000`), `docker-compose.yml`, offline-validated ECS Fargate + TLS 1.3 ALB + KMS Secrets/Logs + EMF alarms Terraform | `Dockerfile`, `docker-compose.yml`, `infra/` |
 
 ## API error contract
 
@@ -117,7 +126,7 @@ src/
               circuitBreaker.ts, config.ts,   CloudWatch EMF telemetry, graceful shutdown
               correlation.ts, telemetry.ts,
               errors.ts, server.ts
-  vendor/     app.ts, auth.ts, pricing.ts,    Mock vendor: constant-time SHA-256 auth,
+  vendor/     app.ts, auth.ts, pricing.ts,    Mock vendor: constant-time HMAC-SHA256 auth,
               config.ts, server.ts            integer basis-points pricing, bounded 409/422 idempotency
   web/        App.tsx, QuoteForm.tsx,         React 18 + Vite 6 UI: blur/submit validation,
               ErrorBoundary.tsx, api.ts,      15s client timeout, error boundary, AUD formatting
@@ -129,16 +138,16 @@ docs/         architecture.md, architecture.html, operations.md, decisions.md
 
 ## With more time
 
+- Browser-originated `Idempotency-Key` passed through the BFF so manual **Try again** clicks also share the same key.
 - Staff authentication (SSO / OIDC) and per-user rate limiting on `/api/quotes`.
 - Shared Redis/DynamoDB idempotency store and distributed circuit breaker across BFF replicas.
 - Consumer-driven Pact contract tests against the real third-party vendor, plus quote persistence.
-- Dual-key secret rotation window and OTLP collector integration alongside CloudWatch EMF.
 
+<!-- FOUNDER: confirm or edit before sending -->
 ## How I used AI
 
-I used AI coding assistants as a design, TDD, and verification partner across two passes:
+AI coding agents wrote most of the application code, tests, CI workflows, Terraform configuration, and documentation under my direction. I set the architecture boundaries (BFF credential isolation, shared OpenAPI 3.1 contract, retry/timeout/idempotency rules, and 95 % test coverage), prompted independent security and code reviews, and reviewed the resulting trade-offs and diffs. Everything listed under **Beyond the brief** (AWS Terraform, GHCR release workflow, CodeQL, guardrail/mutation scripts, circuit breaker, and CloudWatch EMF) was added with AI assistance to illustrate production patterns beyond the core 4-hour ask.
 
-1. **Contract-first vertical slice:** defined the OpenAPI 3.1 contract, shared Zod schemas, stubs, failing TDD tests, and initial working implementation.
-2. **Independent security/resilience audit and hardening:** ran a red-team pass (catching stalled-body timeout misclassification, overlapping `Idempotency-Key` races, unbounded replay memory, redirect `api-key` forwarding, and vulnerable transitive packages), enforced a 95 % coverage gate, added automated AI-coding guardrails, mutation testing, Playwright E2E, SHA-pinned CI/CD, CodeQL, and offline-validated AWS Terraform.
+---
 
-I directed the architecture and boundaries, verified every test, build, container check, and security scan locally, and own every line of code.
+*Companion implementation: a Python FastAPI + Next.js version sharing the same OpenAPI 3.1 contract lives at [`nfsarch33/commission-quote-app-python-next`](https://github.com/nfsarch33/commission-quote-app-python-next).*

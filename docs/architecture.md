@@ -45,7 +45,7 @@ flowchart LR
 1. Browser submits loan inputs to `/api/quotes` (no secrets sent).
 2. BFF stamps `x-request-id` + W3C `traceparent`, validates with Zod 4, and asks the circuit breaker if traffic is allowed.
 3. BFF mints **one** UUID v4 `Idempotency-Key` and calls the vendor with a 2 s per-attempt timeout (8 s whole-call budget).
-4. If attempt 1 times out while the vendor is still working, attempt 2 gets `409` (in-flight), backs off, and attempt 3 replays the cached `200` with the exact same `quoteId` — never double-quoting.
+4. If attempt 1 times out while the vendor is still working, attempt 2 gets `409` (in-flight), backs off, and attempt 3 replays the cached `200` with the exact same `quoteId` — so BFF retries never double-quote.
 5. BFF validates the vendor response, logs structured JSON + optional CloudWatch EMF metrics, and returns the quote with `Cache-Control: no-store`.
 
 ```mermaid
