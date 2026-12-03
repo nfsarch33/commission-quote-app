@@ -143,7 +143,6 @@ docs/         architecture.md, architecture.html, operations.md, decisions.md
 - Shared Redis/DynamoDB idempotency store and distributed circuit breaker across BFF replicas.
 - Consumer-driven Pact contract tests against the real third-party vendor, plus quote persistence.
 
-<!-- FOUNDER: confirm or edit before sending -->
 ## How I used AI
 
 AI coding agents wrote most of the application code, tests, CI workflows, Terraform configuration, and documentation under my direction. I set the architecture boundaries (BFF credential isolation, shared OpenAPI 3.1 contract, retry/timeout/idempotency rules, and 95 % test coverage), prompted independent security and code reviews, and reviewed the resulting trade-offs and diffs. Everything listed under **Beyond the brief** (AWS Terraform, GHCR release workflow, CodeQL, guardrail/mutation scripts, circuit breaker, and CloudWatch EMF) was added with AI assistance to illustrate production patterns beyond the core 4-hour ask.
