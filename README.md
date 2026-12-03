@@ -1,8 +1,16 @@
 # Commission Quote App
 
-Generates loan commission quotes from a React UI through a hardened Node/Express **Backend-for-Frontend (BFF)** to a simulated third-party vendor API, keeping the vendor API key strictly server-side.
+Generates loan commission quotes from a React UI through a hardened Node/Express **Backend-for-Frontend (BFF)** to a third-party vendor API, keeping the vendor API key strictly server-side.
 
-## Quick start (3 steps)
+## Start here (pick one)
+
+1. **Run it in 60 seconds:** copy `.env.example`, run `npm ci && npm run dev`, open [http://localhost:5173](http://localhost:5173).
+2. **Verify everything locally:** run `npm run ci && npm run test:mutation && npm run test:e2e`.
+3. **See how it works visually:** open [`docs/architecture.html`](docs/architecture.html) in any browser (offline, interactive).
+4. **Operate or triage it:** read [`docs/operations.md`](docs/operations.md).
+5. **Check why choices were made:** read [`docs/decisions.md`](docs/decisions.md) (ADR-001 to ADR-009).
+
+## Quick start (3 steps, ~1 minute)
 
 ```bash
 cp .env.example .env
@@ -10,29 +18,41 @@ npm ci
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173). Enter a loan amount (`1,000`–`10,000,000`), loan term (`1`–`360` months), and risk band (`LOW`, `MEDIUM`, `HIGH`), then click **Generate Quote**.
+1. Open [http://localhost:5173](http://localhost:5173).
+2. Enter a loan amount (`1,000`–`10,000,000`), term (`1`–`360` months), and risk band (`LOW`, `MEDIUM`, `HIGH`).
+3. Click **Generate Quote** — you get an AUD commission quote plus a request reference ID.
 
-### Run the production build locally (Docker / Podman)
+### Run the production container locally (Docker / Podman)
 
 ```bash
 cp .env.example .env
 docker compose up --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The BFF serves the compiled React SPA and talks to the mock vendor on an internal-only compose network.
+Open [http://localhost:3000](http://localhost:3000). The BFF serves the built React app and talks to the mock vendor over an internal-only compose network.
 
-### Verify everything
+### Verify all quality gates
 
 ```bash
-npm run ci            # lint + typecheck + 117 tests (>=95% coverage) + build + OpenAPI/AI guardrails
-npm run test:mutation # automated 4-mutant security/financial/idempotency/resilience smoke gate
-npm run test:e2e      # Playwright Chromium E2E against the built BFF + mock vendor
+npm run ci            # lint + typecheck + 117 tests (>=95% all 4 metrics) + build + OpenAPI/AI guardrails
+npm run test:mutation # 4-mutant security/financial/idempotency/resilience smoke gate
+npm run test:e2e      # 3 Playwright Chromium E2E tests against built BFF + mock vendor
 npm run codegen       # regenerate src/generated/openapi.ts from contracts/openapi.yaml
 ```
 
-## How it works (plain language)
+## How it works (ELI5)
 
-Think of the BFF as a bank teller behind glass. The browser asks the teller for a quote (`POST /api/quotes`). The teller validates the numbers, walks into the back room with the vault key (`api-key`), retries safely if the vendor hiccups using one `Idempotency-Key`, and hands back either the quote or a plain error with a reference ID. The browser never sees the vendor URL or the key.
+**What it does:** Turns three loan inputs into an exact commission quote without ever sending the vendor's secret API key to the browser.
+
+**The analogy:** Picture a **bank teller behind bulletproof glass**.
+
+1. **You (the browser)** slide a loan slip under the glass (`POST /api/quotes`). You never see the vault key.
+2. **The teller (the BFF)** checks the numbers against the shared rulebook (`contracts/openapi.yaml` + Zod 4) before walking away.
+3. **The teller steps into the back room** with the vault key (`api-key`) and asks the **pricing desk (Vendor API)** for a quote.
+4. **If the pricing desk hiccups or stalls**, the teller retries up to twice using the same ticket number (`Idempotency-Key`) so you are never quoted twice. Five straight failures trip a 10-second circuit breaker.
+5. **The teller slides back the quote** (or a plain-English error with a reference ID) and logs metrics for operators.
+
+**Why it matters:** A leaked browser bundle exposes zero secrets, slow vendor calls never cause duplicate quotes, and bad vendor outages fail fast instead of hanging the UI.
 
 ```mermaid
 flowchart LR
@@ -40,43 +60,53 @@ flowchart LR
   BFF -->|"POST /v1/commission-quotes\napi-key + Idempotency-Key + traceparent"| Vendor["Third-Party Vendor API\n(Mock locally)"]
 ```
 
-Interactive offline diagram: open [`docs/architecture.html`](docs/architecture.html) in any browser. Full Mermaid topology, sequence, circuit-breaker, and AWS deployment diagrams live in [`docs/architecture.md`](docs/architecture.md).
+Full Mermaid diagrams (topology, sequence, circuit breaker, AWS ECS Fargate): [`docs/architecture.md`](docs/architecture.md) · Interactive viewer: [`docs/architecture.html`](docs/architecture.html).
+
+## How this repo was built (7-stage TDD history)
+
+Run `git log --oneline --reverse` to inspect each verifiable stage in order:
+
+1. **Designs & architecture** — diagrams, interactive HTML viewer, ADRs, and operations runbook.
+2. **Contract (API)** — canonical OpenAPI 3.1.0 spec (`contracts/openapi.yaml`), generated TS types, and shared Zod 4 schemas.
+3. **Stubs, servers & mocks** — compilable BFF, mock vendor, and React shell stubs (`tsc --noEmit` green).
+4. **Tests (TDD RED)** — contract, vendor, BFF, circuit breaker, and UI tests written before implementation (proven failing against stubs).
+5. **Implementation (TDD GREEN)** — full hardened vendor, BFF, and React UI passing **117/117** tests at **≥95 %** coverage.
+6. **Test validation & CI/CD** — Playwright E2E, multi-stage Docker, AWS Terraform, AI guardrails, 4-mutant gate, CodeQL, and SHA-pinned Actions.
+7. **Bug fixes & doc polish** — stale contract doc fixes, ADR-009, and ELI5 / ADHD-friendly documentation.
 
 ## Core brief vs. production foundation
 
-To keep the 4-hour core easy to read and extend during pair programming while still demonstrating production readiness, the repository is layered cleanly:
-
 | Layer | What is included | Where |
 |---|---|---|
-| **Core solution** | Shared Zod 4 contract, React quote form with AUD formatting & retry, Express BFF holding `api-key`, retry/timeout/idempotency, mock vendor with integer half-up pricing and chaos simulation | `src/shared/`, `src/web/`, `src/bff/`, `src/vendor/` |
-| **Hardening & resilience** | Circuit breaker (injected clock), whole-call deadline, `redirect: 'error'` anti-exfiltration, stalled-body timeout classification, failed-body cancellation, single-flight `409`/`422` bounded idempotency, client-disconnect abort, security & `no-store` headers, graceful shutdown | `src/bff/circuitBreaker.ts`, `src/bff/vendorClient.ts`, `src/vendor/app.ts` |
-| **Observability & operability** | `x-request-id` + W3C `traceparent` propagation, structured JSON access logs, CloudWatch Embedded Metric Format (`LOG_FORMAT=emf`), `/healthz` (liveness) & `/readyz` (readiness), runbook & ADRs | `src/bff/correlation.ts`, `src/bff/telemetry.ts`, `docs/operations.md`, `docs/decisions.md` |
-| **Quality & CI/CD** | Canonical OpenAPI 3.1 contract (`contracts/openapi.yaml`) with `openapi-typescript` codegen + Zod 4 JSON-Schema drift tests, 117 unit/integration tests enforcing **95 %** lines/statements/functions/branches, automated CI mutation gate (4/4 killed), anti-shortcut & bundle-leak guardrails, 3 Playwright Chromium E2E tests, SHA-pinned GitHub Actions (`ci.yml`, `codeql.yml`, `release.yml`), Trivy/Gitleaks/Hadolint/actionlint, Dependabot | `contracts/`, `scripts/`, `.github/workflows/`, `e2e/`, `vitest.config.ts` |
-| **Cloud infrastructure (AWS)** | Multi-stage non-root Alpine image, `docker-compose.yml`, Terraform stack (ECS Fargate, TLS 1.3 ALB, KMS-encrypted Secrets Manager/Logs/SNS, EMF alarms & dashboard, EKS mapping) — validated only, never auto-applied | `Dockerfile`, `docker-compose.yml`, `infra/` |
+| **Contract-first core** | OpenAPI 3.1.0 spec, `openapi-typescript` codegen, shared Zod 4 schema & error contract, integer basis-points half-up pricing | `contracts/`, `src/generated/`, `src/shared/` |
+| **Hardening & resilience** | Circuit breaker (injected clock), 8 s whole-call budget, `redirect: 'error'`, stalled-body timeout, `409`/`422` bounded LRU idempotency, security + `no-store` headers, graceful shutdown | `src/bff/`, `src/vendor/` |
+| **Observability** | `x-request-id` + W3C `traceparent`, structured JSON logs, CloudWatch EMF (`LOG_FORMAT=emf`), `/healthz` & `/readyz` | `src/bff/correlation.ts`, `src/bff/telemetry.ts`, `docs/operations.md` |
+| **Quality & AI CI gates** | **117 tests** (**≥95 %** lines/statements/functions/branches), `scripts/guardrails.mjs` (codegen drift, anti-shortcut, bundle secret scan), `scripts/mutation-gate.mjs` (**4/4 killed**), 3 Chromium E2E, SHA-pinned CI + CodeQL + Trivy + Gitleaks | `scripts/`, `.github/workflows/`, `e2e/`, `vitest.config.ts` |
+| **Cloud infra (AWS)** | Multi-stage non-root Alpine image, `docker-compose.yml`, offline-validated ECS Fargate + TLS 1.3 ALB + KMS Secrets/Logs + EMF alarms Terraform | `Dockerfile`, `docker-compose.yml`, `infra/` |
 
 ## API error contract
 
-Every non-2xx response from the BFF returns `{ "error": { "code", "message", "requestId", "details"? } }` with `Cache-Control: no-store` and `x-request-id` / `traceparent` headers:
+Every non-2xx response returns `{ "error": { "code", "message", "requestId", "details"? } }` with `Cache-Control: no-store`, `x-request-id`, and `traceparent`:
 
 | HTTP | Code | Cause | Retried by BFF? |
 |---:|---|---|---|
-| `400` | `VALIDATION_ERROR` | Payload fails shared Zod schema (`details` lists fields) | No |
-| `400` | `BAD_JSON` | Malformed JSON request body | No |
-| `404` | `NOT_FOUND` | Unknown API route (JSON, never HTML) | No |
-| `405` | `METHOD_NOT_ALLOWED` | Wrong HTTP verb (`Allow` header included) | No |
+| `400` | `VALIDATION_ERROR` / `BAD_JSON` | Payload fails shared Zod 4 schema (`details` per field) or malformed JSON | No |
+| `404` / `405` | `NOT_FOUND` / `METHOD_NOT_ALLOWED` | Unknown API route or wrong HTTP verb (`Allow` header set) | No |
 | `413` | `PAYLOAD_TOO_LARGE` | Request body exceeds `10kb` | No |
-| `502` | `UPSTREAM_ERROR` | Vendor rejected with non-transient 4xx (e.g. bad key; cause logged server-side only) | No |
-| `502` | `UPSTREAM_BAD_RESPONSE` | Vendor returned 200 violating the contract | No |
-| `503` | `UPSTREAM_UNAVAILABLE` | Vendor 5xx / 408 / 409 / 429 / network failure after all attempts (`Retry-After` set) | Yes |
-| `503` | `UPSTREAM_CIRCUIT_OPEN` | Circuit breaker open after consecutive vendor failures (`Retry-After` set) | Fast-fail |
-| `504` | `UPSTREAM_TIMEOUT` | Vendor exceeded per-attempt timeout or stalled mid-body on all attempts | Yes |
+| `502` | `UPSTREAM_ERROR` / `UPSTREAM_BAD_RESPONSE` | Non-transient vendor 4xx (e.g. bad key) or invalid 200 payload | No |
+| `503` | `UPSTREAM_UNAVAILABLE` / `UPSTREAM_CIRCUIT_OPEN` | Transient vendor failure or open circuit breaker (`Retry-After` set) | Yes / Fast-fail |
+| `504` | `UPSTREAM_TIMEOUT` | Vendor exceeded 2 s per-attempt timeout or stalled mid-body | Yes |
 | `500` | `INTERNAL_ERROR` | Unexpected BFF error (no stack trace sent to browser) | No |
 
 ## Project layout
 
 ```text
+contracts/    openapi.yaml                    Canonical OpenAPI 3.1.0 API & error contract
+scripts/      guardrails.mjs,                 Codegen drift, anti-shortcut, secret-boundary scan,
+              mutation-gate.mjs               and automated 4-mutant CI smoke gate
 src/
-  shared/     quote.ts, errors.ts             Shared Zod 4 contract and error types
+  generated/  openapi.ts                      Generated from contracts/openapi.yaml (never hand-edited)
+  shared/     quote.ts, errors.ts             Shared Zod 4 contract, error types & parity tests
   bff/        app.ts, vendorClient.ts,        BFF server, circuit breaker, W3C traceparent,
               circuitBreaker.ts, config.ts,   CloudWatch EMF telemetry, graceful shutdown
               correlation.ts, telemetry.ts,
@@ -91,26 +121,18 @@ infra/        *.tf, example.tfvars, README.md AWS ECS Fargate + ALB + Secrets Ma
 docs/         architecture.md, architecture.html, operations.md, decisions.md
 ```
 
-## Documentation
-
-- [`docs/architecture.md`](docs/architecture.md) — system topology, sequence diagram, circuit breaker states, AWS deployment map.
-- [`docs/architecture.html`](docs/architecture.html) — interactive offline diagram viewer (light/dark, path highlighting).
-- [`docs/operations.md`](docs/operations.md) — configuration, probes, CloudWatch EMF queries, alarm runbook, secret rotation.
-- [`docs/decisions.md`](docs/decisions.md) — concise ADRs explaining every trade-off.
-- [`infra/README.md`](infra/README.md) — Terraform assumptions, offline validation commands, and ECS-to-EKS mapping.
-
 ## With more time
 
 - Staff authentication (SSO / OIDC) and per-user rate limiting on `/api/quotes`.
-- Shared Redis/DynamoDB idempotency store and distributed circuit breaker state across BFF replicas.
-- Contract tests (Pact / OpenAPI) against the real vendor once available, plus quote persistence and history.
-- Dual-key secret rotation window in the vendor and OTLP collector integration alongside EMF.
+- Shared Redis/DynamoDB idempotency store and distributed circuit breaker across BFF replicas.
+- Consumer-driven Pact contract tests against the real third-party vendor, plus quote persistence.
+- Dual-key secret rotation window and OTLP collector integration alongside CloudWatch EMF.
 
 ## How I used AI
 
-I used AI coding assistants as a design, review, and implementation partner across two passes:
+I used AI coding assistants as a design, TDD, and verification partner across two passes:
 
-1. **Initial vertical slice:** drafted the shared contract, mock vendor, Express BFF, React UI, and initial test suite.
-2. **Independent security/resilience review and production hardening:** ran a red-team pass (which caught stalled-body timeout misclassification, overlapping `Idempotency-Key` race conditions, unbounded replay memory, redirect `api-key` forwarding, and vulnerable transitive packages), enforced a 95 % coverage gate with mutation testing, added Playwright E2E, containerisation, SHA-pinned CI/CD, and offline-validated AWS Terraform.
+1. **Contract-first vertical slice:** defined the OpenAPI 3.1 contract, shared Zod schemas, stubs, failing TDD tests, and initial working implementation.
+2. **Independent security/resilience audit and hardening:** ran a red-team pass (catching stalled-body timeout misclassification, overlapping `Idempotency-Key` races, unbounded replay memory, redirect `api-key` forwarding, and vulnerable transitive packages), enforced a 95 % coverage gate, added automated AI-coding guardrails, mutation testing, Playwright E2E, SHA-pinned CI/CD, CodeQL, and offline-validated AWS Terraform.
 
-I directed the architecture and boundaries, reviewed every file, verified all tests, builds, container checks, and security scans locally, and can walk through and extend any module live.
+I directed the architecture and boundaries, verified every test, build, container check, and security scan locally, and own every line of code.

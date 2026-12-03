@@ -1,10 +1,12 @@
 # Architecture
 
-> For an interactive offline viewer with path tracing and light/dark themes, open [`architecture.html`](architecture.html) in any browser.
+> **TL;DR (plain language):** The browser only talks to our BFF (`POST /api/quotes`). The BFF holds the secret `api-key`, checks inputs against `contracts/openapi.yaml`, safely retries slow/flaky vendor calls with one `Idempotency-Key`, trips a circuit breaker after 5 straight failures, and logs CloudWatch EMF metrics.
+>
+> **Visual viewer:** open [`architecture.html`](architecture.html) in any browser for interactive path highlighting and light/dark themes.
 
 ## 1. System topology
 
-The browser talks only to the same-origin BFF. The vendor API key, vendor base URL, retry loop, and circuit breaker live strictly on the server side (following RFC 10017 / OAuth BCP 212 BFF credential isolation).
+The browser talks only to the same-origin BFF. The vendor API key, vendor base URL, retry loop, and circuit breaker live strictly on the server side (RFC 10017 / OAuth BCP 212 BFF credential isolation).
 
 ```mermaid
 flowchart LR
@@ -38,7 +40,13 @@ flowchart LR
 
 ## 2. Quote request, retry, and idempotency sequence
 
-One UUID v4 `Idempotency-Key` is minted per user request and reused across all retries. If attempt 1 times out at 2 s while the vendor is still processing a slow request, attempt 2 hits the vendor's in-flight lock (`409`), backs off, and attempt 3 replays the cached quote (`200`) with the identical `quoteId` — never double-quoting.
+**Plain-language flow (5 steps):**
+
+1. Browser submits loan inputs to `/api/quotes` (no secrets sent).
+2. BFF stamps `x-request-id` + W3C `traceparent`, validates with Zod 4, and asks the circuit breaker if traffic is allowed.
+3. BFF mints **one** UUID v4 `Idempotency-Key` and calls the vendor with a 2 s per-attempt timeout (8 s whole-call budget).
+4. If attempt 1 times out while the vendor is still working, attempt 2 gets `409` (in-flight), backs off, and attempt 3 replays the cached `200` with the exact same `quoteId` — never double-quoting.
+5. BFF validates the vendor response, logs structured JSON + optional CloudWatch EMF metrics, and returns the quote with `Cache-Control: no-store`.
 
 ```mermaid
 sequenceDiagram

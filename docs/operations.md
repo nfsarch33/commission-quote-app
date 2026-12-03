@@ -1,8 +1,13 @@
 # Operations Runbook
 
+> **TL;DR (on-call cheat sheet):**
+> 1. **Bad API key (`502` spike):** rotate `VENDOR_API_KEY` in AWS Secrets Manager, then run `aws ecs update-service --force-new-deployment`.
+> 2. **Vendor outage (`503 UPSTREAM_CIRCUIT_OPEN`):** do **not** restart healthy BFF tasks — the breaker auto-probes every 10 s.
+> 3. **Trace any user error:** paste their `requestId` into the CloudWatch Logs Insights query in §3.
+
 ## 1. Environment configuration
 
-Both services validate all configuration at startup using Zod and exit non-zero immediately on invalid values.
+Both services validate all configuration at startup with Zod 4 and exit non-zero immediately on invalid values.
 
 ### BFF (`src/bff/config.ts`)
 
@@ -14,14 +19,14 @@ Both services validate all configuration at startup using Zod and exit non-zero 
 | `BFF_PORT` | No | `3000` | `0`–`65535` |
 | `ALLOW_INSECURE_VENDOR_URL` | No | `false` | Set `true` only for local/internal mock vendor over plain HTTP |
 | `VENDOR_TIMEOUT_MS` | No | `2000` | Per-attempt timeout (`50`–`30000` ms) |
-| `VENDOR_MAX_RETRIES` | No | `2` | Retries after attempt 1 (`0`–`5`, so max 3 attempts by default) |
+| `VENDOR_MAX_RETRIES` | No | `2` | Retries after attempt 1 (`0`–`5`, max 3 attempts by default) |
 | `VENDOR_TOTAL_BUDGET_MS` | No | `8000` | Whole-request deadline across all attempts and backoffs |
 | `BREAKER_FAILURE_THRESHOLD` | No | `5` | Consecutive `timeout`/`unavailable` calls before opening |
 | `BREAKER_OPEN_MS` | No | `10000` | Cooldown before half-open probe |
 | `WEB_DIST_DIR` | No | — | Directory containing built Vite SPA (`dist/web` in container) |
 | `LOG_FORMAT` | No | `json` | `json` (local) or `emf` (CloudWatch Embedded Metric Format) |
 | `LOG_LEVEL` | No | `info` | `debug` \| `info` \| `warn` \| `error` |
-| `SHUTDOWN_TIMEOUT_MS` | No | `10000` | Graceful drain window (set container `stopTimeout` higher, e.g. `15s`) |
+| `SHUTDOWN_TIMEOUT_MS` | No | `10000` | Graceful drain window (container `stopTimeout` is `15s`) |
 
 ### Mock Vendor (`src/vendor/config.ts`)
 
@@ -38,18 +43,18 @@ Both services validate all configuration at startup using Zod and exit non-zero 
 | Endpoint | Purpose | Success | Failure | Checks vendor? |
 |---|---|---|---|:-:|
 | `GET /healthz` | Liveness (ALB / ECS / Kubernetes) | `200 {"status":"ok"}` | Only if process is dead/hung | **Never** (prevents restart cascades) |
-| `GET /readyz` | Readiness / traffic drain | `200 {"status":"ready","vendor":"reachable"\|"unreachable"}` | `503 {"status":"shutting_down"}` after `SIGTERM`/`SIGINT` | Reports status as info only |
+| `GET /readyz` | Readiness / traffic drain | `200 {"status":"ready","vendor":"reachable"\|"unreachable"}` | `503 {"status":"shutting_down"}` after `SIGTERM`/`SIGINT` | Diagnostic metadata only |
 | Vendor `GET /healthz` | Internal vendor health | `200 {"status":"ok"}` | `401` without valid `api-key` | N/A |
 
 ## 3. Logging and CloudWatch EMF metrics
 
-Every request emits one structured JSON line (`msg: "http_request"`) containing `requestId`, `traceId`, `spanId`, `method`, `route`, `status`, `durationMs`, `vendorAttempts`, `vendorDurationMs`, and `vendorFailed`. Neither `api-key` nor loan payloads are logged.
+Every request emits one structured JSON line (`msg: "http_request"`) with `requestId`, `traceId`, `spanId`, `method`, `route`, `status`, `durationMs`, `vendorAttempts`, `vendorDurationMs`, and `vendorFailed`. Neither `api-key` nor loan payloads are logged.
 
-When `LOG_FORMAT=emf`, each request also emits a CloudWatch Embedded Metric Format envelope in namespace `CommissionQuoteApp` with dimension `Service=bff` and metrics `RequestCount`, `RequestLatency`, `VendorAttempts`, and `VendorFailures`.
+When `LOG_FORMAT=emf`, each request also emits a CloudWatch EMF envelope (`Namespace: CommissionQuoteApp`, `Service=bff`) with `RequestCount`, `RequestLatency`, `VendorAttempts`, and `VendorFailures`.
 
 ### CloudWatch Logs Insights queries
 
-**Trace a broker's reference ID end to end:**
+**1. Trace a broker's reference ID end to end:**
 
 ```sql
 fields @timestamp, service, msg, status, code, durationMs, vendorAttempts, detail
@@ -57,7 +62,7 @@ fields @timestamp, service, msg, status, code, durationMs, vendorAttempts, detai
 | sort @timestamp asc
 ```
 
-**Top failing upstream errors over the last hour:**
+**2. Top failing upstream errors over the last hour:**
 
 ```sql
 fields @timestamp, requestId, status, code, detail
@@ -66,7 +71,7 @@ fields @timestamp, requestId, status, code, detail
 | sort hits desc
 ```
 
-**p50 / p95 / p99 latency by route:**
+**3. p50 / p95 / p99 latency by route:**
 
 ```sql
 filter msg = "http_request"
@@ -77,12 +82,12 @@ filter msg = "http_request"
 
 | Symptom / Alarm | Likely cause | Immediate check | Mitigation |
 |---|---|---|---|
-| `UPSTREAM_ERROR` (`502`) spike | Vendor rejected our request (most commonly `401` expired/rotated API key) | Query `bff_request_error` for `detail` (`Vendor returned 401`) | Rotate secret in AWS Secrets Manager and trigger ECS force-new-deployment |
+| `UPSTREAM_ERROR` (`502`) spike | Vendor rejected request (commonly `401` expired/rotated API key) | Query `bff_request_error` for `detail` (`Vendor returned 401`) | Rotate secret in Secrets Manager + ECS force-new-deployment |
 | `UPSTREAM_CIRCUIT_OPEN` (`503`) | 5+ consecutive vendor timeouts or 5xx responses | Check `vendor_failure_rate` alarm & vendor status page | Breaker auto-probes every 10 s; do not restart healthy BFF tasks |
-| `UPSTREAM_TIMEOUT` (`504`) / `request-latency-p95` alarm | Vendor latency > `VENDOR_TIMEOUT_MS` (2 s) or stalled response stream | Compare `durationMs` vs `vendorDurationMs` and `vendorAttempts` | Verify vendor health; check egress NAT/proxy latency |
+| `UPSTREAM_TIMEOUT` (`504`) / `request-latency-p95` | Vendor latency > `2s` or stalled stream | Compare `durationMs` vs `vendorDurationMs` and `vendorAttempts` | Verify vendor health and egress NAT/proxy latency |
 | `unhealthy-hosts` alarm | Tasks failing `/healthz` or OOM | Inspect ECS stopped task reason and `/ecs/.../app` logs | ECS deployment circuit breaker auto-rolls back bad releases |
 
-## 5. Secret rotation and graceful shutdown
+## 5. Secret rotation and graceful shutdown (3 steps)
 
 1. Update the secret value out-of-band:
    ```bash
@@ -90,8 +95,8 @@ filter msg = "http_request"
      --secret-id commission-quote-app-prod/vendor-api-key \
      --secret-string '<new-key>'
    ```
-2. Trigger a rolling task replacement so ECS injects the new version (running tasks do not auto-refresh injected env secrets):
+2. Trigger a rolling task replacement so ECS injects the new version:
    ```bash
    aws ecs update-service --cluster commission-quote-app-prod --service commission-quote-app-prod-app --force-new-deployment
    ```
-3. During replacement, ECS sends `SIGTERM`. The BFF flips `/readyz` to `503`, stops accepting new connections, drains in-flight requests up to `SHUTDOWN_TIMEOUT_MS` (10 s) inside ECS's `stopTimeout` (15 s), logs `bff_stopped`, and exits `0`.
+3. Verify zero-downtime drain: ECS sends `SIGTERM`, BFF flips `/readyz` to `503`, drains in-flight requests within `10s` (`stopTimeout = 15s`), logs `bff_stopped`, and exits `0`.
