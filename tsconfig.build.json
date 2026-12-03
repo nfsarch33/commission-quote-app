@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "rootDir": "src",
+    "outDir": "dist",
+    "sourceMap": true,
+    "types": ["node"]
+  },
+  "include": ["src/shared/**/*.ts", "src/bff/**/*.ts", "src/vendor/**/*.ts"],
+  "exclude": ["src/**/*.test.ts", "src/web"]
+}
