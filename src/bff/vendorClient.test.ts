@@ -340,4 +340,39 @@ describe('vendor client', () => {
     });
     expect(calls).toHaveLength(0);
   });
+
+  it('does not count client-aborted requests as vendor failures or wedge half-open probes', async () => {
+    let now = 0;
+    const breaker = new CircuitBreaker({ failureThreshold: 2, openMs: 10_000, now: () => now });
+    const abortFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      if (init?.signal?.aborted) {
+        const err = new Error('aborted');
+        err.name = 'AbortError';
+        throw err;
+      }
+      return new Response(JSON.stringify(QUOTE), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const { c } = client(abortFetch, { circuitBreaker: breaker, maxRetries: 0 });
+    // Five client disconnects in a row must leave the breaker closed.
+    for (let i = 0; i < 5; i += 1) {
+      const ac = new AbortController();
+      ac.abort();
+      await expect(c.getQuote(REQ, `req-abort-${i}`, { signal: ac.signal })).rejects.toThrow(VendorError);
+    }
+    expect(breaker.getState()).toBe('closed');
+    await expect(c.getQuote(REQ, 'req-ok')).resolves.toEqual(QUOTE);
+
+    // If a half-open probe is aborted by the client, release the probe slot so the next caller can probe.
+    breaker.recordFailure();
+    breaker.recordFailure();
+    expect(breaker.getState()).toBe('open');
+    now += 10_000;
+    const probeAbort = new AbortController();
+    probeAbort.abort();
+    await expect(c.getQuote(REQ, 'req-probe-abort', { signal: probeAbort.signal })).rejects.toThrow(VendorError);
+    expect(breaker.getState()).toBe('half-open');
+    await expect(c.getQuote(REQ, 'req-probe-recover')).resolves.toEqual(QUOTE);
+    expect(breaker.getState()).toBe('closed');
+  });
 });

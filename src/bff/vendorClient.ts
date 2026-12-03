@@ -211,7 +211,11 @@ export function createVendorClient(opts: VendorClientOptions): Required<VendorCl
       }
 
       const durationMs = now() - startedAt;
-      breaker.recordFailure();
+      if (callOpts.signal?.aborted) {
+        breaker.releaseProbe();
+      } else {
+        breaker.recordFailure();
+      }
       callOpts.onTelemetry?.({ attempts: attemptsMade, durationMs, failed: true });
       throw new VendorError(failure.kind, failure.message, {
         retryAfterSeconds: failure.retryAfterSeconds,
