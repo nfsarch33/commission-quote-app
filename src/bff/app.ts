@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import type { ApiErrorBody } from '../shared/errors.js';
@@ -224,9 +224,10 @@ export function createBffApp(deps: BffDeps) {
     const distRoot = resolve(deps.webDistDir);
     const indexPath = join(distRoot, 'index.html');
     if (existsSync(indexPath)) {
+      const indexHtml = readFileSync(indexPath, 'utf8');
       app.use(express.static(distRoot, { index: false }));
       app.get('{*splat}', noStore, (_req, res) => {
-        res.sendFile(indexPath);
+        res.type('html').send(indexHtml);
       });
     }
   }

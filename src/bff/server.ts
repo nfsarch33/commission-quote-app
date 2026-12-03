@@ -59,7 +59,7 @@ export async function startBffServer(
 
   const addr = server.address() as AddressInfo;
   const port = addr.port;
-  telemetry.log({ level: 'info', msg: 'bff_started', port, logFormat: config.LOG_FORMAT });
+  telemetry.log({ level: 'info', msg: 'bff_started', port });
 
   let closing: Promise<void> | undefined;
   const close = () => {
