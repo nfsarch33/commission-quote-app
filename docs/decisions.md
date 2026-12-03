@@ -41,7 +41,7 @@
 ## ADR-007: Liveness (`/healthz`) decoupled from vendor health
 
 - **Context:** Failing a liveness probe when a third-party vendor is down causes ECS/Kubernetes to kill healthy BFF containers in a restart loop.
-- **Decision:** `/healthz` always returns `200 {"status":"ok"}`. `/readyz` returns `503` only during graceful shutdown and reports `"vendor": "reachable" | "unreachable"` as diagnostic metadata.
+- **Decision:** `/healthz` always returns `200 {"status":"ok"}`. `/readyz` is strictly local (`200 {"status":"ready"}` while serving, `503 {"status":"shutting_down"}` during graceful shutdown) and never makes outbound vendor requests from an unauthenticated probe endpoint.
 - **Consequences:** Zero cascading restarts during external vendor outages.
 
 ## ADR-008: CloudWatch Embedded Metric Format (EMF) over synchronous `PutMetricData`

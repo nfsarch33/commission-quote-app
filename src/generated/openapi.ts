@@ -48,7 +48,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Service readiness probe (503 while shutting down; vendor status is informational) */
+        /** Local readiness probe (200 while serving, 503 while shutting down; never probes vendor) */
         get: operations["getReadyz"];
         put?: never;
         post?: never;
@@ -125,8 +125,6 @@ export interface components {
         ReadyResponse: {
             /** @constant */
             status: "ready";
-            /** @enum {string} */
-            vendor: "reachable" | "unreachable";
         };
         ShuttingDownResponse: {
             /** @constant */

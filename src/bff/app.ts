@@ -179,16 +179,12 @@ export function createBffApp(deps: BffDeps) {
 
   app
     .route('/readyz')
-    .get(noStore, async (_req, res) => {
+    .get(noStore, (_req, res) => {
       if (isShuttingDown()) {
         res.status(503).json({ status: 'shutting_down' });
         return;
       }
-      const vendorReachable = deps.vendor.checkHealth ? await deps.vendor.checkHealth() : true;
-      res.json({
-        status: 'ready',
-        vendor: vendorReachable ? 'reachable' : 'unreachable',
-      });
+      res.json({ status: 'ready' });
     })
     .all(noStore, (_req, res) => {
       const locals = res.locals as BffLocals;

@@ -168,7 +168,7 @@ describe('BFF hardening (contract v2)', () => {
 
     const readyDefault = await request(app).get('/readyz');
     expect(readyDefault.status).toBe(200);
-    expect(readyDefault.body).toEqual({ status: 'ready', vendor: 'reachable' });
+    expect(readyDefault.body).toEqual({ status: 'ready' });
 
     const wrongMethod = await request(app).get('/api/quotes');
     expect(wrongMethod.status).toBe(405);
@@ -176,14 +176,11 @@ describe('BFF hardening (contract v2)', () => {
     expect(wrongMethod.body.error.code).toBe('METHOD_NOT_ALLOWED');
   });
 
-  it('exposes /healthz (always 200) and /readyz (reports vendor reachability and 503 while shutting down)', async () => {
+  it('exposes /healthz (always 200) and local-only /readyz (503 while shutting down, never calls vendor)', async () => {
     let shuttingDown = false;
-    let vendorUp = true;
+    const getQuote = vi.fn(async () => QUOTE);
     const app = createBffApp({
-      vendor: {
-        getQuote: async () => QUOTE,
-        checkHealth: async () => vendorUp,
-      },
+      vendor: { getQuote },
       isShuttingDown: () => shuttingDown,
       log: () => {},
     });
@@ -193,19 +190,14 @@ describe('BFF hardening (contract v2)', () => {
 
     const r1 = await request(app).get('/readyz');
     expect(r1.status).toBe(200);
-    expect(r1.body).toEqual({ status: 'ready', vendor: 'reachable' });
+    expect(r1.body).toEqual({ status: 'ready' });
+    expect(getQuote).not.toHaveBeenCalled();
 
-    // Vendor outage does NOT fail readiness (prevents cascading restarts)
-    vendorUp = false;
-    const r2 = await request(app).get('/readyz');
-    expect(r2.status).toBe(200);
-    expect(r2.body).toEqual({ status: 'ready', vendor: 'unreachable' });
-
-    // Shutting down DOES fail readiness with 503
+    // Shutting down fails readiness with 503
     shuttingDown = true;
-    const r3 = await request(app).get('/readyz');
-    expect(r3.status).toBe(503);
-    expect(r3.body).toEqual({ status: 'shutting_down' });
+    const r2 = await request(app).get('/readyz');
+    expect(r2.status).toBe(503);
+    expect(r2.body).toEqual({ status: 'shutting_down' });
     expect((await request(app).post('/readyz')).status).toBe(405);
   });
 

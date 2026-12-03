@@ -115,7 +115,7 @@ paths:
   /readyz:
     get:
       operationId: getReadyz
-      summary: Service readiness probe (503 while shutting down; vendor status is informational)
+      summary: Local readiness probe (200 while serving, 503 while shutting down; never probes vendor)
       responses:
         '200':
           description: Service is ready to receive traffic
@@ -412,16 +412,10 @@ components:
       additionalProperties: false
       required:
         - status
-        - vendor
       properties:
         status:
           type: string
           const: ready
-        vendor:
-          type: string
-          enum:
-            - reachable
-            - unreachable
 
     ShuttingDownResponse:
       type: object

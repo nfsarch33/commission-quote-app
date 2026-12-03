@@ -43,7 +43,7 @@ Both services validate all configuration at startup with Zod 4 and exit non-zero
 | Endpoint | Purpose | Success | Failure | Checks vendor? |
 |---|---|---|---|:-:|
 | `GET /healthz` | Liveness (ALB / ECS / Kubernetes) | `200 {"status":"ok"}` | Only if process is dead/hung | **Never** (prevents restart cascades) |
-| `GET /readyz` | Readiness / traffic drain | `200 {"status":"ready","vendor":"reachable"\|"unreachable"}` | `503 {"status":"shutting_down"}` after `SIGTERM`/`SIGINT` | Diagnostic metadata only |
+| `GET /readyz` | Readiness / traffic drain | `200 {"status":"ready"}` | `503 {"status":"shutting_down"}` after `SIGTERM`/`SIGINT` | **Never** (local shutdown state only) |
 | Vendor `GET /healthz` | Internal vendor health | `200 {"status":"ok"}` | `401` without valid `api-key` | N/A |
 
 ## 3. Logging and CloudWatch EMF metrics

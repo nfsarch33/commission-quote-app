@@ -262,16 +262,6 @@ describe('vendor client', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('checks vendor health via GET /healthz with api-key', async () => {
-    const okFn = vi.fn(async () => new Response('{"status":"ok"}', { status: 200 })) as unknown as typeof fetch;
-    const failFn = vi.fn(async () => {
-      throw new TypeError('connect ECONNREFUSED');
-    }) as unknown as typeof fetch;
-    const ac = new AbortController();
-    expect(await client(okFn).c.checkHealth(ac.signal)).toBe(true);
-    expect(await client(failFn).c.checkHealth()).toBe(false);
-  });
-
   it('rejects raw non-JSON text on 200 as bad_response and ignores non-numeric Retry-After', async () => {
     const rawTextFn = vi.fn(async () => new Response('<html>oops</html>', { status: 200 })) as unknown as typeof fetch;
     await expect(client(rawTextFn).c.getQuote(REQ, 'req-raw')).rejects.toMatchObject({ kind: 'bad_response' });

@@ -41,7 +41,6 @@ export type QuoteCallOptions = {
 
 export type VendorClient = {
   getQuote(req: QuoteRequest, requestId: string, opts?: QuoteCallOptions): Promise<QuoteResponse>;
-  checkHealth?: (signal?: AbortSignal) => Promise<boolean>;
 };
 
 export type VendorClientOptions = {
@@ -86,7 +85,7 @@ function isTimeoutError(err: unknown): boolean {
   return name === 'TimeoutError' || name === 'AbortError';
 }
 
-export function createVendorClient(opts: VendorClientOptions): Required<VendorClient> {
+export function createVendorClient(opts: VendorClientOptions): VendorClient {
   const doFetch = opts.fetch ?? fetch;
   const sleep = opts.sleep ?? defaultSleep;
   const rng = opts.rng ?? Math.random;
@@ -98,7 +97,6 @@ export function createVendorClient(opts: VendorClientOptions): Required<VendorCl
   // String join, not new URL('/v1/...', base): that would drop a path prefix such as /sandbox.
   const base = opts.baseUrl.replace(/\/$/, '');
   const quoteUrl = `${base}/v1/commission-quotes`;
-  const healthUrl = `${base}/healthz`;
 
   return {
     async getQuote(req, requestId, callOpts = {}) {
@@ -222,23 +220,6 @@ export function createVendorClient(opts: VendorClientOptions): Required<VendorCl
         attempts: attemptsMade,
         durationMs,
       });
-    },
-
-    async checkHealth(signal?: AbortSignal): Promise<boolean> {
-      const timeoutSignal = AbortSignal.timeout(Math.min(opts.timeoutMs, 1_500));
-      const combined = signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal;
-      try {
-        const res = await doFetch(healthUrl, {
-          method: 'GET',
-          headers: { 'api-key': opts.apiKey },
-          redirect: 'error',
-          signal: combined,
-        });
-        await cancelBody(res);
-        return res.ok;
-      } catch {
-        return false;
-      }
     },
   };
 }
