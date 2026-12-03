@@ -16,11 +16,15 @@ ENV NODE_ENV=production \
     BFF_PORT=3000 \
     WEB_DIST_DIR=/app/dist/web
 WORKDIR /app
-# The base image ships a non-root `node` user; the app never runs as root.
-COPY --from=build --chown=node:node /app/node_modules ./node_modules
-COPY --from=build --chown=node:node /app/dist ./dist
-COPY --chown=node:node package.json ./
-USER node
+# Patch OS packages and strip unused npm/corepack/yarn CLIs from the runtime image.
+RUN apk upgrade --no-cache \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+              /usr/local/lib/node_modules/corepack /usr/local/bin/corepack /opt/yarn*
+# The base image ships a non-root `node` user (uid/gid 1000); numeric UID satisfies K8s/Hadolint DL3066.
+COPY --from=build --chown=1000:1000 /app/node_modules ./node_modules
+COPY --from=build --chown=1000:1000 /app/dist ./dist
+COPY --chown=1000:1000 package.json ./
+USER 1000:1000
 EXPOSE 3000
 # Liveness for the platform: the same path the load balancer probes.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

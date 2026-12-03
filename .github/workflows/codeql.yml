@@ -31,3 +31,11 @@ jobs:
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:javascript-typescript"
+          output: sarif-results
+          upload: ${{ github.event.repository.private && 'never' || 'always' }}
+      - name: Upload SARIF artifact (private repos without GHAS)
+        if: github.event.repository.private
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codeql-sarif-javascript-typescript
+          path: sarif-results/
