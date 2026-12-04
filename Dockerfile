@@ -2,7 +2,7 @@
 # Two stages: build with the development dependencies, then run with only what the app needs.
 # One image, two entry points: the BFF (default) and the mock vendor (`node dist/vendor/server.js`).
 
-FROM node:24.18.0-alpine AS build
+FROM node:26.13.1-alpine AS build
 WORKDIR /app
 # The lock file is the only source of versions.
 COPY package.json package-lock.json ./
@@ -11,7 +11,7 @@ COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
-FROM node:24.18.0-alpine AS runtime
+FROM node:26.13.1-alpine AS runtime
 ENV NODE_ENV=production \
     BFF_PORT=3000 \
     WEB_DIST_DIR=/app/dist/web
